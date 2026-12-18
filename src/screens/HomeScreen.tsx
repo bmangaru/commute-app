@@ -14,6 +14,8 @@ import type { LatLng, Place } from '../types';
 import { isWarning, weatherLine } from '../weather';
 
 type Props = {
+  /** Height of the tab bar under this screen. */
+  bottomInset: number;
   onStart: (place: Place) => void;
   onWeather: (current: Weather | null) => void;
   onSearch: () => void;
@@ -24,7 +26,7 @@ type Props = {
 const FALLBACK = { latitude: 41.13, longitude: -73.79 };
 const ZOOM = { latitudeDelta: 0.12, longitudeDelta: 0.12 };
 
-export default function HomeScreen({ onStart, onWeather, onSearch, onSetup, onAddPlace }: Props) {
+export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, onSetup, onAddPlace }: Props) {
   const { settings, update } = useSettings();
   const insets = useSafeAreaInsets();
   const mapRef = useRef<MapView>(null);
@@ -114,7 +116,7 @@ export default function HomeScreen({ onStart, onWeather, onSearch, onSetup, onAd
             centerOn({ latitude: c.latitude, longitude: c.longitude });
           }
         }}
-        mapPadding={{ top: 0, right: 0, bottom: 380, left: 0 }}
+        mapPadding={{ top: 0, right: 0, bottom: 380 + bottomInset, left: 0 }}
       >
         {alerts.map((a) => {
           const st = ALERT_STYLE[a.kind];
@@ -157,7 +159,7 @@ export default function HomeScreen({ onStart, onWeather, onSearch, onSetup, onAd
       </View>
 
       {/* Bottom sheet */}
-      <View style={[s.sheet, { paddingBottom: insets.bottom + 12 }]}>
+      <View style={[s.sheet, { bottom: bottomInset, paddingBottom: 12 }]}>
         <View style={s.grabber} />
         <ScrollView contentContainerStyle={{ gap: 16, paddingBottom: 8 }} showsVerticalScrollIndicator={false}>
           <Pressable accessibilityRole="search" onPress={onSearch} style={s.search}>
@@ -269,7 +271,7 @@ const s = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    height: '50%',
+    height: '44%',
     backgroundColor: C.bg,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,

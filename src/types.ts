@@ -52,4 +52,31 @@ export interface Settings {
   musicUrl: string;
   groupUrl: string;
   navApp: NavApp;
+  /** Fuel tab */
+  vehicles: Vehicle[];
+  fillUps: FillUp[];
+  activeVehicleId: string | null;
+  /** Miles driven with Commute since each vehicle's last fill-up (vehicle id -> miles). */
+  milesSinceFill: Record<string, number>;
+  /** News tab: which kind of stories to show. */
+  newsFilter: NewsFilter;
+}
+
+export type NewsFilter = 'all' | 'roads' | 'weather';
+
+export interface Vehicle {
+  id: string;
+  name: string;
+  /** false = the gas gauge is broken, so Commute estimates how much is left. */
+  gaugeWorks: boolean;
+  tankGallons: number | null;
+}
+
+export interface FillUp {
+  id: string;
+  vehicleId: string;
+  date: number;
+  /** Trip B: miles since the last fill-up. Always a full tank. */
+  miles: number;
+  gallons: number;
 }

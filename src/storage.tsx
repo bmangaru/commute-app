@@ -39,6 +39,11 @@ export const DEFAULTS: Settings = {
   musicUrl: '',
   groupUrl: 'https://www.facebook.com/groups/191301634217009',
   navApp: 'waze',
+  vehicles: [],
+  fillUps: [],
+  activeVehicleId: null,
+  milesSinceFill: {},
+  newsFilter: 'all',
 };
 
 type Ctx = {

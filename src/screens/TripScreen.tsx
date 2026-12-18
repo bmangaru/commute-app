@@ -38,6 +38,26 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
 
   const mapRef = useRef<MapView>(null);
   const pendingNav = useRef<'waze' | 'apple' | null>(null);
+  const startMeters = useRef<number | null>(null);
+  const milesRecorded = useRef(false);
+
+  // Add the miles you drove to your car's "since fill-up" count (for the Fuel tab's gauge).
+  const recordMiles = (remainingMeters: number | null) => {
+    if (milesRecorded.current || startMeters.current == null) return;
+    milesRecorded.current = true;
+    const vehicleId = settings.activeVehicleId ?? settings.vehicles[0]?.id;
+    if (!vehicleId) return;
+    const drivenMiles = Math.max(0, startMeters.current - (remainingMeters ?? 0)) / 1609.34;
+    if (drivenMiles < 0.1) return;
+    update((s) => ({
+      ...s,
+      milesSinceFill: { ...s.milesSinceFill, [vehicleId]: (s.milesSinceFill[vehicleId] ?? 0) + drivenMiles },
+    }));
+  };
+  const endTrip = () => {
+    recordMiles(arrived ? 0 : route?.meters ?? null);
+    onDone();
+  };
   const leftApp = useRef(false);
 
   // ---- Load the summary: location, route, weather, alerts ----
@@ -75,6 +95,7 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
       setHere(me);
       if (milesBetween(me, dest) <= ARRIVED_MILES) {
         setArrived(true);
+        recordMiles(0);
         return;
       }
       const r = await getDriveRoute(me, dest);
@@ -144,6 +165,7 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
       setTextStatus(r === 'sent' ? 'sent' : r === 'cancelled' ? 'cancelled' : 'failed');
     }
     setPhase('driving');
+    startMeters.current = route?.meters ?? null;
 
     const music = prefs.music && hasMusic;
     if (music) {
@@ -257,7 +279,7 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
               <Ionicons name="navigate" size={22} color={C.blue} />
               <Text style={st.driveBtnText}>{navAppName(directionsApp)}</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" onPress={onDone} style={[st.driveBtn, { backgroundColor: '#3A1D1D' }]}>
+            <Pressable accessibilityRole="button" onPress={endTrip} style={[st.driveBtn, { backgroundColor: '#3A1D1D' }]}>
               <Ionicons name="close" size={22} color="#FF8A80" />
               <Text style={[st.driveBtnText, { color: '#FF8A80' }]}>End trip</Text>
             </Pressable>
