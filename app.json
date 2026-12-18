@@ -8,7 +8,7 @@
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0E1116",
     "ios": {
-      "bundleIdentifier": "com.CHANGEME.commute",
+      "bundleIdentifier": "com.brianmangaru.commute",
       "supportsTablet": false,
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Commute uses your location to show drive times and to check if you're leaving home or school before texting your family.",
