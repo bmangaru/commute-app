@@ -9,6 +9,7 @@ import SetupScreen from './src/screens/SetupScreen';
 import TripScreen from './src/screens/TripScreen';
 import { SettingsProvider, useSettings } from './src/storage';
 import { C } from './src/theme';
+import UpdateGate from './src/UpdateGate';
 import type { Place } from './src/types';
 
 type Route =
@@ -49,9 +50,11 @@ function Router() {
 export default function App() {
   return (
     <SafeAreaProvider>
-      <SettingsProvider>
-        <Router />
-      </SettingsProvider>
+      <UpdateGate>
+        <SettingsProvider>
+          <Router />
+        </SettingsProvider>
+      </UpdateGate>
       <StatusBar style="light" />
     </SafeAreaProvider>
   );
