@@ -1,25 +1,30 @@
 {
   "expo": {
-    "name": "commute-app",
-    "slug": "commute-app",
+    "name": "Commute",
+    "slug": "commute",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0E1116",
     "ios": {
-      "supportsTablet": true
+      "bundleIdentifier": "com.CHANGEME.commute",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Commute uses your location to show drive times and to check if you're leaving home or school before texting your family.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
-    "android": {
-      "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
-      },
-      "predictiveBackGestureEnabled": false
-    },
-    "web": {
-      "favicon": "./assets/favicon.png"
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Commute uses your location to show drive times and to check if you're leaving home or school before texting your family."
+        }
+      ]
+    ],
+    "runtimeVersion": {
+      "policy": "appVersion"
     }
   }
 }
