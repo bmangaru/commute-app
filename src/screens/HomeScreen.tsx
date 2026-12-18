@@ -28,6 +28,15 @@ export default function HomeScreen({ onStart, onWeather, onSearch, onSetup, onAd
   const { settings, update } = useSettings();
   const insets = useSafeAreaInsets();
   const mapRef = useRef<MapView>(null);
+  const mapReady = useRef(false);
+  const centered = useRef(false);
+  const pendingCenter = useRef<LatLng | null>(null);
+
+  // Center on you. If the map isn't ready yet, do it as soon as it is.
+  const centerOn = (p: LatLng, ms = 600) => {
+    if (mapReady.current) mapRef.current?.animateToRegion({ ...p, ...ZOOM }, ms);
+    else pendingCenter.current = p;
+  };
 
   const [here, setHere] = useState<LatLng | null>(null);
   const [etas, setEtas] = useState<Record<string, number | null>>({});
@@ -42,7 +51,10 @@ export default function HomeScreen({ onStart, onWeather, onSearch, onSetup, onAd
       const me = await getHere();
       if (cancelled || !me) return;
       setHere(me);
-      mapRef.current?.animateToRegion({ ...me, ...ZOOM }, 600);
+      if (!centered.current) {
+        centered.current = true;
+        centerOn(me);
+      }
       getWeather(me).then((w) => !cancelled && setWeather(w));
       for (const p of settings.places) {
         const dest = await ensureCoords(p, update, me);
@@ -72,7 +84,14 @@ export default function HomeScreen({ onStart, onWeather, onSearch, onSetup, onAd
     });
   }, [settings.alertsSource, here]);
 
-  const recenter = () => here && mapRef.current?.animateToRegion({ ...here, ...ZOOM }, 400);
+  const recenter = async () => {
+    if (here) centerOn(here, 400);
+    const me = await getHere();
+    if (me) {
+      setHere(me);
+      centerOn(me, 400);
+    }
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
@@ -84,6 +103,17 @@ export default function HomeScreen({ onStart, onWeather, onSearch, onSetup, onAd
         showsCompass={false}
         userInterfaceStyle="dark"
         initialRegion={{ ...FALLBACK, ...ZOOM }}
+        onMapReady={() => {
+          mapReady.current = true;
+          if (pendingCenter.current) centerOn(pendingCenter.current, 0);
+        }}
+        onUserLocationChange={(e) => {
+          const c = e.nativeEvent.coordinate;
+          if (!centered.current && c) {
+            centered.current = true;
+            centerOn({ latitude: c.latitude, longitude: c.longitude });
+          }
+        }}
         mapPadding={{ top: 0, right: 0, bottom: 380, left: 0 }}
       >
         {alerts.map((a) => {
