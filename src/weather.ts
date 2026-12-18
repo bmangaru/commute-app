@@ -1,22 +1,97 @@
-import type { Weather } from '../modules/commute-route';
+import type { HourWeather, Precip, Weather } from '../modules/commute-route';
 
-/** Short line for the weather pill, e.g. "Ice after 6 PM" or "Light rain". */
+export type HazardKind = 'rain' | 'snow' | 'ice' | 'hail';
+
+export interface Hazard {
+  kind: HazardKind;
+  start: number;
+  end: number;
+  chance: number;
+}
+
+const HOUR = 3600_000;
+
+function hourKind(h: HourWeather): HazardKind | null {
+  if (h.chance < 0.4) return null;
+  switch (h.precip) {
+    case 'snow':
+      return 'snow';
+    case 'hail':
+      return 'hail';
+    case 'sleet':
+    case 'mixed':
+      return 'ice';
+    case 'rain':
+      return h.tempF <= 33 ? 'ice' : 'rain';
+    default:
+      return null;
+  }
+}
+
+/** Rain / snow / ice / hail in the next 12 hours, grouped into time windows. */
+export function getHazards(w: Weather): Hazard[] {
+  const out: Hazard[] = [];
+  for (const h of w.hourly) {
+    const kind = hourKind(h);
+    if (!kind) continue;
+    const last = out[out.length - 1];
+    if (last && last.kind === kind && h.time - last.end < HOUR / 2) {
+      last.end = h.time + HOUR;
+      last.chance = Math.max(last.chance, h.chance);
+    } else {
+      out.push({ kind, start: h.time, end: h.time + HOUR, chance: h.chance });
+    }
+  }
+  // Ice and hail first: they matter most for driving.
+  const rank: Record<HazardKind, number> = { ice: 0, hail: 1, snow: 2, rain: 3 };
+  return out.sort((a, b) => rank[a.kind] - rank[b.kind] || a.start - b.start);
+}
+
+export const HAZARD_INFO: Record<HazardKind, { word: string; title: string; icon: string; color: string; tip: string }> = {
+  ice: { word: 'Ice', title: 'Icy roads possible', icon: 'snow', color: '#7FD3FF', tip: 'Freezing rain or sleet. Leave extra time and go easy on the brakes.' },
+  hail: { word: 'Hail', title: 'Hail possible', icon: 'thunderstorm', color: '#C59BFF', tip: 'Consider parking under cover.' },
+  snow: { word: 'Snow', title: 'Snow expected', icon: 'snow', color: '#E6F0FF', tip: 'Roads may be slick. Check the drive time before you leave.' },
+  rain: { word: 'Rain', title: 'Rain expected', icon: 'rainy', color: '#5AA9FF', tip: 'Wet roads; traffic may be slower.' },
+};
+
+export function hourLabel(t: number) {
+  return new Date(t).toLocaleTimeString('en-US', { hour: 'numeric' });
+}
+
+export function hazardWhen(h: Hazard) {
+  if (h.start <= Date.now() + HOUR / 2) return `now until ${hourLabel(h.end)}`;
+  return `${hourLabel(h.start)} – ${hourLabel(h.end)}`;
+}
+
+/** Short line for the weather pill, e.g. "Ice after 6 PM" or "Mostly cloudy". */
 export function weatherLine(w: Weather): string {
-  if (w.alert) return w.alert;
-  if (w.hazard) {
-    const word = w.hazard.kind === 'ice' ? 'Ice' : w.hazard.kind === 'snow' ? 'Snow' : 'Rain';
-    const time = new Date(w.hazard.time).toLocaleTimeString('en-US', { hour: 'numeric' });
-    return `${word} after ${time}`;
+  const first = getHazards(w)[0];
+  if (w.alerts.length) return w.alerts[0];
+  if (first) {
+    const info = HAZARD_INFO[first.kind];
+    return first.start <= Date.now() + HOUR / 2 ? `${info.word} now` : `${info.word} after ${hourLabel(first.start)}`;
   }
   return prettyCondition(w.condition);
 }
 
 export function isWarning(w: Weather) {
-  return !!w.alert || w.hazard?.kind === 'ice' || w.hazard?.kind === 'snow';
+  return w.alerts.length > 0 || getHazards(w).some((h) => h.kind !== 'rain');
 }
 
-// WeatherKit gives names like "mostlyCloudy"; turn them into "Mostly cloudy".
-function prettyCondition(c: string) {
+// WeatherKit may give names like "mostlyCloudy"; turn them into "Mostly cloudy".
+export function prettyCondition(c: string) {
   const spaced = c.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+/** Ionicons name for a condition. */
+export function iconFor(condition: string, precip: Precip, isDaylight = true): string {
+  const c = condition.toLowerCase();
+  if (precip === 'hail' || c.includes('thunder')) return 'thunderstorm';
+  if (precip === 'snow' || precip === 'sleet' || precip === 'mixed' || c.includes('snow') || c.includes('sleet')) return 'snow';
+  if (precip === 'rain' || c.includes('rain') || c.includes('drizzle')) return 'rainy';
+  if (c.includes('fog') || c.includes('haz') || c.includes('smok')) return 'cloud';
+  if (c.includes('partly') || c.includes('mostly clear') || c.includes('mostlyclear')) return isDaylight ? 'partly-sunny' : 'cloudy-night';
+  if (c.includes('clear') || c.includes('sunny')) return isDaylight ? 'sunny' : 'moon';
+  return 'cloudy';
 }

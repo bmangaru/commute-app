@@ -1,257 +1,417 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { DriveRoute, getDriveRoute } from '../../modules/commute-route';
-import { ensureCoords, navAppName, navigationUrl, openUrl, sendCheckIn } from '../actions';
-import { Button, Card } from '../components/ui';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { DriveRoute, getDriveRoute, getWeather, Weather } from '../../modules/commute-route';
+import { arrivalTime, ensureCoords, navAppName, navigationUrl, openUrl, sendCheckIn, trafficLevel } from '../actions';
+import { ALERT_STYLE, alertsOnRoute, getNearbyAlerts, RoadAlert, sortByDistance } from '../alerts';
+import { Divider, SectionLabel, s as ui } from '../components/ui';
 import { coordsOf, formatDuration, getHere, milesBetween } from '../geo';
 import { useSettings } from '../storage';
 import { C } from '../theme';
-import type { LatLng, Place } from '../types';
+import type { LatLng, NavChoice, Place, TripPrefs } from '../types';
+import { getHazards, HAZARD_INFO, prettyCondition } from '../weather';
 
-type StepKey = 'where' | 'text' | 'music' | 'nav';
-type StepState = 'waiting' | 'working' | 'done' | 'skipped' | 'failed';
-type Step = { state: StepState; title: string; detail?: string; bubble?: string };
+const REFRESH_MS = 2 * 60 * 1000;
+const ARRIVED_MILES = 0.15;
 
-const DEFAULT_REGION = { latitude: 41.13, longitude: -73.79, latitudeDelta: 0.3, longitudeDelta: 0.3 };
+type Phase = 'summary' | 'driving';
+type TextStatus = 'none' | 'sent' | 'cancelled' | 'failed';
 
 export default function TripScreen({ place: start, onDone }: { place: Place; onDone: () => void }) {
   const { settings, update } = useSettings();
-  // Saved places pick up any edits; searched places are used as given.
-  const place: Place | undefined = settings.places.find((p) => p.id === start.id) ?? start;
-  const nav = navAppName(settings.navApp);
+  const insets = useSafeAreaInsets();
+  const saved = settings.places.find((p) => p.id === start.id);
+  const place = saved ?? start;
 
-  const [route, setRoute] = useState<DriveRoute | null>(null);
+  const [prefs, setPrefs] = useState<TripPrefs>(place.prefs ?? settings.tripDefaults);
+  const [phase, setPhase] = useState<Phase>('summary');
   const [here, setHere] = useState<LatLng | null>(null);
-  const [dest, setDest] = useState<LatLng | null>(place ? coordsOf(place) : null);
-  const [steps, setSteps] = useState<Record<StepKey, Step>>({
-    where: { state: 'working', title: 'Checking where you are' },
-    text: { state: 'waiting', title: 'Check-in text' },
-    music: { state: 'waiting', title: 'Music' },
-    nav: { state: 'waiting', title: `Directions in ${nav}` },
-  });
-  const set = (k: StepKey, v: Partial<Step>) => setSteps((s) => ({ ...s, [k]: { ...s[k], ...v } }));
+  const [dest, setDest] = useState<LatLng | null>(coordsOf(place));
+  const [route, setRoute] = useState<DriveRoute | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [weather, setWeather] = useState<Weather | null>(null);
+  const [alerts, setAlerts] = useState<RoadAlert[]>([]);
+  const [textStatus, setTextStatus] = useState<TextStatus>('none');
+  const [arrived, setArrived] = useState(false);
 
   const mapRef = useRef<MapView>(null);
-  const waitingForReturn = useRef(false);
+  const pendingNav = useRef<'waze' | 'apple' | null>(null);
   const leftApp = useRef(false);
-  const started = useRef(false);
 
-  const openNav = async () => {
-    if (!place) return;
-    const ok = await openUrl(navigationUrl(place, settings.navApp));
-    set('nav', ok ? { state: 'done', title: 'Navigating', detail: `Directions open in ${nav}` } : { state: 'failed', detail: `Couldn't open ${nav}` });
-  };
+  // ---- Load the summary: location, route, weather, alerts ----
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const me = await getHere();
+      if (cancelled) return;
+      setHere(me);
+      const to = await ensureCoords(place, update, me);
+      if (cancelled) return;
+      setDest(to);
+      if (me && to) {
+        const r = await getDriveRoute(me, to);
+        if (!cancelled) setRoute(r);
+      }
+      if (!cancelled) setLoading(false);
+      if (me) {
+        getWeather(me).then((w) => !cancelled && setWeather(w));
+        getNearbyAlerts(settings.alertsSource, me).then((r) => !cancelled && setAlerts(r.alerts));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  // After the music app opens, finish the trip (open directions) when you come back.
+  // ---- While driving: refresh the drive time and watch for arrival ----
+  useEffect(() => {
+    if (phase !== 'driving' || !dest || arrived) return;
+    const tick = async () => {
+      const me = await getHere();
+      if (!me) return;
+      setHere(me);
+      if (milesBetween(me, dest) <= ARRIVED_MILES) {
+        setArrived(true);
+        return;
+      }
+      const r = await getDriveRoute(me, dest);
+      if (r) setRoute(r);
+    };
+    const id = setInterval(tick, REFRESH_MS);
+    return () => clearInterval(id);
+  }, [phase, dest, arrived]);
+
+  // ---- If music opened first, open directions once you come back ----
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
-      if (!waitingForReturn.current) return;
+      if (!pendingNav.current) return;
       if (next === 'background') leftApp.current = true;
       if (next === 'active' && leftApp.current) {
-        waitingForReturn.current = false;
-        openNav();
+        const app = pendingNav.current;
+        pendingNav.current = null;
+        openUrl(navigationUrl(place, app));
       }
     });
     return () => sub.remove();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [place]);
 
+  // ---- Fit the whole route on the summary map ----
   useEffect(() => {
-    if (!place || started.current) return;
-    started.current = true;
-    (async () => {
-      // 1. Where are we, and where are we going?
-      const me = await getHere();
-      setHere(me);
-      const to = await ensureCoords(place, update);
-      setDest(to);
-      set('where', me ? { state: 'done', title: 'Got your location' } : { state: 'failed', title: 'Location is off', detail: 'Turn on Location for Commute in Settings' });
-      if (me && to) getDriveRoute(me, to).then(setRoute);
-
-      // 2. Check-in text (same rule as the Shortcut: only if you're starting near the right place).
-      const names = settings.contacts.map((c) => c.name).filter(Boolean).join(' & ') || 'your contacts';
-      if (!settings.textOn) {
-        set('text', { state: 'skipped', title: 'Check-in text off' });
-      } else if (!place.message.trim()) {
-        set('text', { state: 'skipped', title: 'No check-in text for this place' });
-      } else {
-        let allowed = true;
-        let why = '';
-        const origin = place.onlyIfNearId ? settings.places.find((p) => p.id === place.onlyIfNearId) : undefined;
-        if (origin) {
-          const oc = await ensureCoords(origin, update);
-          if (!me || !oc) {
-            allowed = false;
-            why = `Couldn't tell if you're at ${origin.name}`;
-          } else {
-            const miles = milesBetween(me, oc);
-            allowed = miles <= settings.radiusMiles;
-            why = allowed
-              ? `You were within ${settings.radiusMiles} mi of ${origin.name}`
-              : `You're ${miles.toFixed(1)} mi from ${origin.name}, so no text`;
-          }
-        }
-        if (!allowed) {
-          set('text', { state: 'skipped', title: `Didn't text ${names}`, detail: why });
-        } else {
-          set('text', { state: 'working', title: `Texting ${names}` });
-          const r = await sendCheckIn(settings.contacts, place.message);
-          if (r === 'sent') set('text', { state: 'done', title: `Texted ${names}`, bubble: place.message, detail: why || undefined });
-          else if (r === 'cancelled') set('text', { state: 'skipped', title: 'Text cancelled' });
-          else if (r === 'no-contacts') set('text', { state: 'failed', title: 'No phone numbers yet', detail: 'Add them in Setup' });
-          else set('text', { state: 'failed', title: "This phone can't send texts" });
-        }
-      }
-
-      // 3. Music, then 4. directions.
-      if (settings.musicOn && settings.musicUrl.trim()) {
-        const ok = await openUrl(settings.musicUrl);
-        if (ok) {
-          set('music', { state: 'done', title: 'Music started', detail: `Come back here and ${nav} opens` });
-          waitingForReturn.current = true;
-          set('nav', { state: 'working' });
-          return;
-        }
-        set('music', { state: 'failed', title: "Couldn't open your music link" });
-      } else {
-        set('music', { state: 'skipped', title: settings.musicOn ? 'No music link set' : 'Music off' });
-      }
-      await openNav();
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Zoom the map to fit the route (or the two ends) once we have them.
-  useEffect(() => {
-    const pts = route?.coordinates?.length ? route.coordinates : [here, dest].filter(Boolean) as LatLng[];
+    if (phase !== 'summary') return;
+    const pts = route?.coordinates?.length ? route.coordinates : ([here, dest].filter(Boolean) as LatLng[]);
     if (pts.length > 1) {
-      mapRef.current?.fitToCoordinates(pts, { edgePadding: { top: 120, right: 50, bottom: 70, left: 50 }, animated: true });
+      mapRef.current?.fitToCoordinates(pts, { edgePadding: { top: 110, right: 50, bottom: 60, left: 50 }, animated: true });
     }
-  }, [route, here, dest]);
+  }, [route, here, dest, phase]);
 
-  const mins = route ? Math.max(1, Math.round(route.seconds / 60)) : null;
+  // ---- Check-in text: will it send? ----
+  const origin = place.onlyIfNearId ? settings.places.find((p) => p.id === place.onlyIfNearId) : undefined;
+  const originCoords = origin ? coordsOf(origin) : null;
+  const names = settings.contacts.map((c) => c.name).filter(Boolean).join(' & ') || 'family';
+  const hasMessage = !!place.message.trim();
+  const hasPhones = settings.contacts.some((c) => c.phone.trim());
+  let textAllowed = hasMessage && hasPhones;
+  let textNote = '';
+  if (!hasMessage) textNote = 'No check-in text for this place (edit it in Setup)';
+  else if (!hasPhones) textNote = 'Add phone numbers in Setup';
+  else if (origin) {
+    if (!here || !originCoords) {
+      textAllowed = false;
+      textNote = `Checking if you're at ${origin.name}…`;
+    } else {
+      const mi = milesBetween(here, originCoords);
+      textAllowed = mi <= settings.radiusMiles;
+      textNote = textAllowed ? `"${place.message}" · you're at ${origin.name}` : `Only sends from ${origin.name} (you're ${mi.toFixed(1)} mi away)`;
+    }
+  } else textNote = `"${place.message}"`;
 
-  if (!place) {
+  const hasMusic = !!settings.musicUrl.trim();
+  const traffic = route ? trafficLevel(route.seconds, route.typicalSeconds) : null;
+  const routeAlerts = sortByDistance(alertsOnRoute(alerts, route?.coordinates ?? []), here);
+  const hazard = weather ? getHazards(weather)[0] : undefined;
+  const directionsApp: 'waze' | 'apple' = prefs.nav === 'none' ? settings.navApp : prefs.nav;
+
+  const startTrip = async () => {
+    // Remember the choices for next time.
+    if (saved) update((s) => ({ ...s, places: s.places.map((p) => (p.id === saved.id ? { ...p, prefs } : p)) }));
+    else update((s) => ({ ...s, tripDefaults: prefs }));
+
+    if (prefs.text && textAllowed) {
+      const r = await sendCheckIn(settings.contacts, place.message);
+      setTextStatus(r === 'sent' ? 'sent' : r === 'cancelled' ? 'cancelled' : 'failed');
+    }
+    setPhase('driving');
+
+    const music = prefs.music && hasMusic;
+    if (music) {
+      await openUrl(settings.musicUrl);
+      if (prefs.nav !== 'none') {
+        pendingNav.current = prefs.nav;
+        leftApp.current = false;
+      }
+    } else if (prefs.nav !== 'none') {
+      await openUrl(navigationUrl(place, prefs.nav));
+    }
+  };
+
+  const startHint = (() => {
+    const music = prefs.music && hasMusic;
+    if (music && prefs.nav !== 'none') return `Opens your music, then ${navAppName(prefs.nav)} when you come back`;
+    if (music) return 'Opens your music, then shows the map here';
+    if (prefs.nav !== 'none') return `Opens ${navAppName(prefs.nav)}`;
+    return 'Shows your route here with live drive time';
+  })();
+
+  const map = (
+    <MapView
+      ref={mapRef}
+      style={StyleSheet.absoluteFill}
+      showsTraffic
+      showsUserLocation
+      followsUserLocation={phase === 'driving'}
+      showsCompass={false}
+      userInterfaceStyle="dark"
+      initialRegion={dest ? { ...dest, latitudeDelta: 0.2, longitudeDelta: 0.2 } : { latitude: 41.13, longitude: -73.79, latitudeDelta: 0.3, longitudeDelta: 0.3 }}
+    >
+      {route ? <Polyline coordinates={route.coordinates} strokeColor={C.blue} strokeWidth={6} /> : null}
+      {dest ? <Marker coordinate={dest} title={place.name} pinColor={C.blue} /> : null}
+      {alerts.map((a) => (
+        <Marker key={a.id} coordinate={a} title={a.title} description={`${a.road} · ${a.source}`}>
+          <View style={[st.pin, { backgroundColor: ALERT_STYLE[a.kind].color }]}>
+            <Ionicons name={ALERT_STYLE[a.kind].icon as any} size={14} color={C.bg} />
+          </View>
+        </Marker>
+      ))}
+    </MapView>
+  );
+
+  // ===================== Driving: just the map =====================
+  if (phase === 'driving') {
+    const miles = route ? route.meters / 1609.34 : null;
+    const next = routeAlerts[0];
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: C.bg, padding: 20, gap: 16 }}>
-        <Text style={{ color: C.text, fontSize: 18 }}>That place was deleted.</Text>
-        <Button label="Back" onPress={onDone} />
-      </SafeAreaView>
+      <View style={{ flex: 1, backgroundColor: C.bg }}>
+        {map}
+        <View style={[st.driveTop, { top: insets.top + 8 }]}>
+          <View style={st.driveCard}>
+            {arrived ? (
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={st.driveSmall}>You've arrived</Text>
+                <Text style={st.driveBig}>{place.name}</Text>
+              </View>
+            ) : (
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={st.driveSmall}>To {place.name}</Text>
+                <Text style={st.driveBig}>
+                  {route ? `${formatDuration(route.seconds)} · ${arrivalTime(route.seconds)}` : '—'}
+                </Text>
+                <Text style={st.driveSmall}>
+                  {miles != null ? `${miles.toFixed(1)} mi left · ` : ''}updates every 2 min
+                </Text>
+              </View>
+            )}
+            {!arrived && traffic && traffic.delayMin > 0 ? (
+              <Text style={[st.badge, { backgroundColor: traffic.color }]}>+{traffic.delayMin} min</Text>
+            ) : null}
+          </View>
+          {textStatus !== 'none' ? (
+            <View style={st.textChip}>
+              <Ionicons
+                name={textStatus === 'sent' ? 'checkmark' : 'close'}
+                size={16}
+                color={textStatus === 'sent' ? C.green : C.sub}
+              />
+              <Text style={{ color: C.text, fontSize: 13, fontWeight: '600' }}>
+                {textStatus === 'sent' ? `Texted ${names}` : textStatus === 'cancelled' ? 'Text not sent' : "Couldn't send text"}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+
+        <View style={[st.drivePanel, { paddingBottom: insets.bottom + 16 }]}>
+          {next && !arrived ? (
+            <View style={st.alertCard}>
+              <Ionicons name={ALERT_STYLE[next.kind].icon as any} size={22} color={ALERT_STYLE[next.kind].color} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: '#FFE2BF', fontSize: 15, fontWeight: '600' }}>
+                  {next.title}
+                  {here ? ` · ${milesBetween(here, next).toFixed(1)} mi` : ''}
+                </Text>
+                <Text style={{ color: '#D9B48A', fontSize: 13 }}>
+                  {next.road} · {next.source}
+                </Text>
+              </View>
+            </View>
+          ) : null}
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            {hasMusic ? (
+              <Pressable accessibilityRole="button" onPress={() => openUrl(settings.musicUrl)} style={st.driveBtn}>
+                <Ionicons name="musical-notes" size={22} color={C.purple} />
+                <Text style={st.driveBtnText}>Music</Text>
+              </Pressable>
+            ) : null}
+            <Pressable accessibilityRole="button" onPress={() => openUrl(navigationUrl(place, directionsApp))} style={st.driveBtn}>
+              <Ionicons name="navigate" size={22} color={C.blue} />
+              <Text style={st.driveBtnText}>{navAppName(directionsApp)}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={onDone} style={[st.driveBtn, { backgroundColor: '#3A1D1D' }]}>
+              <Ionicons name="close" size={22} color="#FF8A80" />
+              <Text style={[st.driveBtnText, { color: '#FF8A80' }]}>End trip</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
     );
   }
 
+  // ===================== Summary: look first, then choose =====================
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <View style={st.mapWrap}>
-        <MapView
-          ref={mapRef}
-          style={StyleSheet.absoluteFill}
-          showsTraffic
-          showsUserLocation
-          userInterfaceStyle="dark"
-          initialRegion={dest ? { ...dest, latitudeDelta: 0.15, longitudeDelta: 0.15 } : DEFAULT_REGION}
+        {map}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          onPress={onDone}
+          style={[st.back, { top: insets.top + 8 }]}
         >
-          {route ? <Polyline coordinates={route.coordinates} strokeColor={C.blue} strokeWidth={5} /> : null}
-          {dest ? <Marker coordinate={dest} title={place.name} pinColor={C.blue} /> : null}
-        </MapView>
-        <SafeAreaView edges={['top']} style={st.mapTop} pointerEvents="box-none">
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={onDone} style={st.back}>
-            <Ionicons name="chevron-back" size={20} color={C.text} />
-          </Pressable>
-          <View style={st.trafficChip}>
-            <View style={{ flexDirection: 'row', gap: 3 }}>
-              <View style={[st.dot, { backgroundColor: C.green }]} />
-              <View style={[st.dot, { backgroundColor: '#FFD60A' }]} />
-              <View style={[st.dot, { backgroundColor: '#FF453A' }]} />
-            </View>
-            <Text style={{ color: C.text, fontSize: 13, fontWeight: '600' }}>Live traffic</Text>
-          </View>
-        </SafeAreaView>
+          <Ionicons name="chevron-back" size={20} color={C.text} />
+        </Pressable>
       </View>
 
-      <ScrollView style={st.sheet} contentContainerStyle={{ padding: 20, gap: 18, paddingBottom: 40 }}>
-        <View style={st.headRow}>
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text style={st.kicker}>Heading to {place.name.toLowerCase()}</Text>
-            <Text style={st.title} numberOfLines={1}>{place.name}</Text>
-            <Text style={st.addr} numberOfLines={1}>{place.address}</Text>
+      <View style={st.sheet}>
+        <ScrollView contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: 12 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
+            <View style={{ flex: 1, gap: 3 }}>
+              <Text style={st.kicker}>Trip to</Text>
+              <Text style={st.title} numberOfLines={1}>{place.name}</Text>
+              <Text style={st.sub} numberOfLines={1}>
+                {route ? `${(route.meters / 1609.34).toFixed(1)} mi · ` : ''}
+                {place.address}
+              </Text>
+            </View>
+            <View style={{ alignItems: 'flex-end', gap: 2 }}>
+              <Text style={st.eta}>{route ? formatDuration(route.seconds) : loading ? '…' : '—'}</Text>
+              <Text style={st.sub}>{route ? `Arrive ${arrivalTime(route.seconds)}` : loading ? 'Finding route' : 'No route found'}</Text>
+            </View>
           </View>
-          <View style={{ alignItems: 'flex-end' }}>
-            <Text style={st.eta}>{mins == null ? '—' : mins < 60 ? String(mins) : formatDuration(route?.seconds)}</Text>
-            <Text style={st.addr}>{mins != null && mins < 60 ? 'min' : ''}</Text>
+
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <InfoBox label="Traffic" value={traffic ? (traffic.delayMin ? `${traffic.label} +${traffic.delayMin}m` : traffic.label) : '—'} color={traffic?.color} />
+            <InfoBox
+              label="On route"
+              value={settings.alertsSource === 'off' ? 'Soon' : routeAlerts.length ? `${routeAlerts.length} alert${routeAlerts.length > 1 ? 's' : ''}` : 'Clear'}
+              color={routeAlerts.length ? '#FFCF99' : '#5FD47E'}
+            />
+            <InfoBox
+              label="Weather"
+              value={weather ? `${Math.round(weather.temperatureF)}° ${hazard ? HAZARD_INFO[hazard.kind].word : prettyCondition(weather.condition)}` : '—'}
+              color={hazard ? HAZARD_INFO[hazard.kind].color : '#BFE9FF'}
+            />
           </View>
-        </View>
 
-        <Card style={{ paddingVertical: 6 }}>
-          {(Object.keys(steps) as StepKey[]).map((k) => (
-            <StepRow key={k} step={steps[k]} />
-          ))}
-        </Card>
+          <SectionLabel>When I start</SectionLabel>
+          <View style={ui.card}>
+            <View style={ui.row}>
+              <Ionicons name="chatbubble-outline" size={22} color={C.green} />
+              <View style={{ flex: 1 }}>
+                <Text style={[ui.rowText, !textAllowed && { color: C.sub }]}>Text {names}</Text>
+                <Text style={ui.rowSub}>{textNote}</Text>
+              </View>
+              <Switch
+                value={prefs.text && textAllowed}
+                disabled={!textAllowed}
+                onValueChange={(v) => setPrefs((p) => ({ ...p, text: v }))}
+                trackColor={{ true: C.green, false: C.line }}
+              />
+            </View>
+            <Divider />
+            <View style={ui.row}>
+              <Ionicons name="musical-notes-outline" size={22} color={C.purple} />
+              <View style={{ flex: 1 }}>
+                <Text style={[ui.rowText, !hasMusic && { color: C.sub }]}>Play music</Text>
+                <Text style={ui.rowSub}>{hasMusic ? 'Opens your playlist' : 'Add a playlist link in Setup'}</Text>
+              </View>
+              <Switch
+                value={prefs.music && hasMusic}
+                disabled={!hasMusic}
+                onValueChange={(v) => setPrefs((p) => ({ ...p, music: v }))}
+                trackColor={{ true: C.green, false: C.line }}
+              />
+            </View>
+            <Divider />
+            <View style={{ padding: 16, gap: 10 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <Ionicons name="navigate-outline" size={22} color={C.blue} />
+                <Text style={ui.rowText}>Directions</Text>
+              </View>
+              <View style={st.segment}>
+                {(['waze', 'apple', 'none'] as NavChoice[]).map((n) => {
+                  const on = prefs.nav === n;
+                  return (
+                    <Pressable
+                      key={n}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: on }}
+                      onPress={() => setPrefs((p) => ({ ...p, nav: n }))}
+                      style={[st.segItem, on && { backgroundColor: C.line }]}
+                    >
+                      <Text style={[st.segText, on && { color: C.text }]}>{n === 'waze' ? 'Waze' : n === 'apple' ? 'Apple Maps' : 'Just the map'}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          </View>
+        </ScrollView>
 
-        <View style={{ flexDirection: 'row', gap: 12 }}>
-          <Button label={`Open in ${nav}`} onPress={openNav} style={{ flex: 1 }} />
-          <Button label="End" kind="secondary" onPress={onDone} style={{ width: 110 }} />
+        <View style={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 12, gap: 8 }}>
+          <Text style={[ui.rowSub, { textAlign: 'center' }]}>{startHint}</Text>
+          <Pressable accessibilityRole="button" onPress={startTrip} style={st.start}>
+            <Text style={{ color: C.bg, fontSize: 17, fontWeight: '700' }}>Start</Text>
+          </Pressable>
         </View>
-      </ScrollView>
+      </View>
     </View>
   );
 }
 
-function StepRow({ step }: { step: Step }) {
-  const icon =
-    step.state === 'done' ? (
-      <View style={[st.mark, { backgroundColor: C.greenDeep }]}>
-        <Ionicons name="checkmark" size={15} color={C.green} />
-      </View>
-    ) : step.state === 'working' ? (
-      <View style={[st.mark, { borderWidth: 2, borderColor: C.blue }]}>
-        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: C.blue }} />
-      </View>
-    ) : step.state === 'failed' ? (
-      <View style={[st.mark, { backgroundColor: '#3A1D1D' }]}>
-        <Ionicons name="alert" size={15} color={C.red} />
-      </View>
-    ) : (
-      <View style={[st.mark, { borderWidth: 2, borderColor: C.line }]} />
-    );
-  const dim = step.state === 'waiting' || step.state === 'skipped';
+function InfoBox({ label, value, color }: { label: string; value: string; color?: string }) {
   return (
-    <View style={{ flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingVertical: 11, alignItems: 'flex-start' }}>
-      {icon}
-      <View style={{ flex: 1, gap: 4 }}>
-        <Text style={{ color: dim ? C.sub : C.text, fontSize: 16, fontWeight: '500' }}>{step.title}</Text>
-        {step.bubble ? <Text style={st.bubble}>{step.bubble}</Text> : null}
-        {step.detail ? <Text style={{ color: C.sub, fontSize: 13 }}>{step.detail}</Text> : null}
-      </View>
+    <View style={st.info}>
+      <Text style={{ color: C.sub, fontSize: 11, fontWeight: '600' }}>{label}</Text>
+      <Text style={{ color: color ?? C.text, fontSize: 14, fontWeight: '600' }} numberOfLines={2}>
+        {value}
+      </Text>
     </View>
   );
 }
 
 const st = StyleSheet.create({
-  mapWrap: { height: 320, backgroundColor: '#131A24' },
-  mapTop: { position: 'absolute', left: 0, right: 0, top: 0, flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 8 },
-  back: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
-  trafficChip: { height: 36, marginTop: 12, paddingHorizontal: 12, borderRadius: 18, backgroundColor: C.bg, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  dot: { width: 8, height: 8, borderRadius: 4 },
+  mapWrap: { height: '36%', backgroundColor: '#131A24' },
+  back: { position: 'absolute', left: 16, width: 44, height: 44, borderRadius: 22, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' },
+  pin: { width: 28, height: 28, borderRadius: 14, borderWidth: 3, borderColor: C.bg, alignItems: 'center', justifyContent: 'center' },
   sheet: { flex: 1, marginTop: -24, backgroundColor: C.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28 },
-  headRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
   kicker: { color: C.blue, fontSize: 13, fontWeight: '600', letterSpacing: 0.8, textTransform: 'uppercase' },
-  title: { color: C.text, fontSize: 30, fontWeight: '700' },
-  addr: { color: C.sub, fontSize: 15 },
-  eta: { color: C.text, fontSize: 36, fontWeight: '700', lineHeight: 40 },
-  mark: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  bubble: {
-    alignSelf: 'flex-start',
-    backgroundColor: C.green,
-    color: '#0B2814',
-    fontSize: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 16,
-    borderBottomLeftRadius: 4,
-    overflow: 'hidden',
-  },
+  title: { color: C.text, fontSize: 28, fontWeight: '700' },
+  sub: { color: C.sub, fontSize: 14 },
+  eta: { color: C.text, fontSize: 28, fontWeight: '700' },
+  info: { flex: 1, backgroundColor: C.card, borderRadius: 14, padding: 10, gap: 2 },
+  segment: { flexDirection: 'row', gap: 4, padding: 3, borderRadius: 12, backgroundColor: C.bg },
+  segItem: { flex: 1, paddingVertical: 9, borderRadius: 9, alignItems: 'center' },
+  segText: { color: C.sub, fontSize: 14, fontWeight: '600' },
+  start: { height: 56, borderRadius: 16, backgroundColor: C.blue, alignItems: 'center', justifyContent: 'center' },
+  driveTop: { position: 'absolute', left: 16, right: 16, gap: 8 },
+  driveCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 20, backgroundColor: C.bg },
+  driveSmall: { color: C.sub, fontSize: 13, fontWeight: '600' },
+  driveBig: { color: C.text, fontSize: 24, fontWeight: '700' },
+  badge: { color: '#3A2A17', fontSize: 12, fontWeight: '700', paddingHorizontal: 9, paddingVertical: 5, borderRadius: 999, overflow: 'hidden' },
+  textChip: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingHorizontal: 12, borderRadius: 17, backgroundColor: C.bg },
+  drivePanel: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: C.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 16, paddingHorizontal: 20, gap: 14 },
+  alertCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 16, backgroundColor: '#33240F' },
+  driveBtn: { flex: 1, height: 64, borderRadius: 16, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  driveBtnText: { color: C.text, fontSize: 13, fontWeight: '600' },
 });

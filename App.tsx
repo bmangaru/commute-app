@@ -7,14 +7,17 @@ import PlaceEditor from './src/screens/PlaceEditor';
 import SearchScreen from './src/screens/SearchScreen';
 import SetupScreen from './src/screens/SetupScreen';
 import TripScreen from './src/screens/TripScreen';
+import WeatherScreen from './src/screens/WeatherScreen';
 import { SettingsProvider, useSettings } from './src/storage';
 import { C } from './src/theme';
 import UpdateGate from './src/UpdateGate';
 import type { Place } from './src/types';
+import type { Weather } from './modules/commute-route';
 
 type Route =
   | { name: 'home' }
   | { name: 'search' }
+  | { name: 'weather'; current: Weather | null }
   | { name: 'trip'; place: Place }
   | { name: 'setup' }
   | { name: 'edit'; placeId: string | null; back: 'home' | 'setup' };
@@ -29,6 +32,8 @@ function Router() {
   switch (route.name) {
     case 'trip':
       return <TripScreen key={route.place.id} place={route.place} onDone={home} />;
+    case 'weather':
+      return <WeatherScreen initial={route.current} onBack={home} />;
     case 'search':
       return <SearchScreen onCancel={home} onGo={(place) => setRoute({ name: 'trip', place })} />;
     case 'setup':
@@ -39,6 +44,7 @@ function Router() {
       return (
         <HomeScreen
           onStart={(place) => setRoute({ name: 'trip', place })}
+          onWeather={(current) => setRoute({ name: 'weather', current })}
           onSearch={() => setRoute({ name: 'search' })}
           onSetup={() => setRoute({ name: 'setup' })}
           onAddPlace={() => setRoute({ name: 'edit', placeId: null, back: 'home' })}

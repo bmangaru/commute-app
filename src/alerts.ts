@@ -42,6 +42,12 @@ function sampleAlerts(here: LatLng): RoadAlert[] {
   ];
 }
 
+/** Alerts within `miles` of any point on the route line. */
+export function alertsOnRoute(alerts: RoadAlert[], route: LatLng[], miles = 0.5): RoadAlert[] {
+  if (!route.length) return [];
+  return alerts.filter((a) => route.some((p) => milesBetween(a, p) <= miles));
+}
+
 export function sortByDistance(alerts: RoadAlert[], here: LatLng | null) {
   if (!here) return alerts;
   return [...alerts].sort((a, b) => milesBetween(here, a) - milesBetween(here, b));

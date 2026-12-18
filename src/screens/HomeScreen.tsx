@@ -15,6 +15,7 @@ import { isWarning, weatherLine } from '../weather';
 
 type Props = {
   onStart: (place: Place) => void;
+  onWeather: (current: Weather | null) => void;
   onSearch: () => void;
   onSetup: () => void;
   onAddPlace: () => void;
@@ -23,7 +24,7 @@ type Props = {
 const FALLBACK = { latitude: 41.13, longitude: -73.79 };
 const ZOOM = { latitudeDelta: 0.12, longitudeDelta: 0.12 };
 
-export default function HomeScreen({ onStart, onSearch, onSetup, onAddPlace }: Props) {
+export default function HomeScreen({ onStart, onWeather, onSearch, onSetup, onAddPlace }: Props) {
   const { settings, update } = useSettings();
   const insets = useSafeAreaInsets();
   const mapRef = useRef<MapView>(null);
@@ -44,9 +45,17 @@ export default function HomeScreen({ onStart, onSearch, onSetup, onAddPlace }: P
       mapRef.current?.animateToRegion({ ...me, ...ZOOM }, 600);
       getWeather(me).then((w) => !cancelled && setWeather(w));
       for (const p of settings.places) {
-        const dest = await ensureCoords(p, update);
-        if (cancelled || !dest) continue;
-        const route = await getDriveRoute(me, dest);
+        const dest = await ensureCoords(p, update, me);
+        if (cancelled || !dest) {
+          if (!cancelled) setEtas((e) => ({ ...e, [p.id]: null }));
+          continue;
+        }
+        // Apple sometimes refuses one request when several go out at once; try twice.
+        let route = await getDriveRoute(me, dest);
+        if (!route && !cancelled) {
+          await new Promise((r) => setTimeout(r, 1200));
+          route = await getDriveRoute(me, dest);
+        }
         if (!cancelled) setEtas((e) => ({ ...e, [p.id]: route ? route.seconds : null }));
       }
     })();
@@ -94,7 +103,7 @@ export default function HomeScreen({ onStart, onSearch, onSetup, onAddPlace }: P
         {weather ? (
           <Pressable
             accessibilityRole="button"
-            onPress={() => weather.attributionUrl && Linking.openURL(weather.attributionUrl)}
+            onPress={() => onWeather(weather)}
             style={[s.pill, isWarning(weather) && { borderWidth: 1, borderColor: '#7FD3FF' }]}
           >
             <Ionicons name={isWarning(weather) ? 'snow-outline' : 'partly-sunny-outline'} size={18} color="#7FD3FF" />

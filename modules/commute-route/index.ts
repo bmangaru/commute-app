@@ -2,17 +2,43 @@ import { requireOptionalNativeModule } from 'expo';
 
 export type DriveRoute = {
   seconds: number;
+  /** Same trip with almost no traffic (3 AM). seconds - typicalSeconds = traffic delay. */
+  typicalSeconds?: number;
   meters: number;
   coordinates: { latitude: number; longitude: number }[];
 };
 
 export type FoundPlace = { name: string; address: string; latitude: number; longitude: number };
 
+export type Precip = 'none' | 'rain' | 'snow' | 'sleet' | 'hail' | 'mixed';
+
+export type HourWeather = {
+  time: number;
+  tempF: number;
+  condition: string;
+  precip: Precip;
+  chance: number;
+  isDaylight: boolean;
+};
+
+export type DayWeather = {
+  date: number;
+  highF: number;
+  lowF: number;
+  condition: string;
+  precip: Precip;
+  chance: number;
+};
+
 export type Weather = {
   temperatureF: number;
+  feelsLikeF: number;
+  windMph: number;
   condition: string;
-  hazard?: { kind: 'rain' | 'snow' | 'ice'; time: number; chance: number };
-  alert?: string;
+  isDaylight: boolean;
+  hourly: HourWeather[];
+  daily: DayWeather[];
+  alerts: string[];
   attributionLogo?: string;
   attributionUrl?: string;
 };
@@ -54,7 +80,8 @@ export async function searchPlaces(query: string, near: LatLng): Promise<FoundPl
 export async function getWeather(at: LatLng): Promise<Weather | null> {
   if (!Native?.getWeather) return null;
   try {
-    return await Native.getWeather(at.latitude, at.longitude);
+    const w = await Native.getWeather(at.latitude, at.longitude);
+    return { ...w, hourly: w.hourly ?? [], daily: w.daily ?? [], alerts: w.alerts ?? [] };
   } catch {
     return null;
   }

@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Chip, Field, IconButton, PlaceBadge, SectionLabel, s as ui } from '../components/ui';
-import { geocode } from '../geo';
+import { searchPlaces } from '../../modules/commute-route';
+import { geocode, getHere } from '../geo';
 import { newId, useSettings } from '../storage';
 import { C, ICONS } from '../theme';
 import type { Place, PlaceIcon } from '../types';
@@ -36,7 +37,13 @@ export default function PlaceEditor({ placeId, onClose }: { placeId: string | nu
     let next = draft;
     // Look the address up again if it's new or changed.
     if (!existing || existing.address !== draft.address || draft.latitude == null) {
-      const found = await geocode(draft.address);
+      let found = await geocode(draft.address);
+      if (!found) {
+        // Names like "Pace University, Pleasantville" work better with place search.
+        const me = await getHere();
+        const hit = me ? (await searchPlaces(draft.address, me))?.[0] : undefined;
+        if (hit) found = { latitude: hit.latitude, longitude: hit.longitude };
+      }
       next = { ...draft, latitude: found?.latitude ?? null, longitude: found?.longitude ?? null };
       if (!found) {
         Alert.alert("Couldn't find that address", 'Saved anyway. Try adding the town and state.');

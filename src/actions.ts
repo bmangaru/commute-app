@@ -1,16 +1,27 @@
 import * as SMS from 'expo-sms';
 import { Linking } from 'react-native';
+import { searchPlaces } from '../modules/commute-route';
 import { coordsOf, geocode } from './geo';
 import type { Contact, LatLng, NavApp, Place, Settings } from './types';
 
-/** Returns the place's coordinates, looking the address up (and saving the result) if needed. */
+/**
+ * Returns the place's coordinates, looking them up (and saving the result) if needed.
+ * Street addresses go through the address lookup; names like "Pace University,
+ * Pleasantville" often fail there, so those fall back to Apple Maps place search.
+ */
 export async function ensureCoords(
   place: Place,
   update: (fn: (s: Settings) => Settings) => void,
+  near?: LatLng | null,
 ): Promise<LatLng | null> {
   const known = coordsOf(place);
   if (known) return known;
-  const found = await geocode(place.address);
+  let found = await geocode(place.address);
+  if (!found && near) {
+    const hits = await searchPlaces(place.address || place.name, near);
+    const first = hits?.[0];
+    if (first) found = { latitude: first.latitude, longitude: first.longitude };
+  }
   if (found) {
     update((s) => ({
       ...s,
@@ -41,6 +52,20 @@ export async function openUrl(url: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export function arrivalTime(seconds: number) {
+  return new Date(Date.now() + seconds * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+}
+
+/** Light / Moderate / Heavy from how much longer the drive is than with no traffic. */
+export function trafficLevel(seconds: number, typicalSeconds?: number) {
+  if (!typicalSeconds) return null;
+  const delayMin = Math.max(0, Math.round((seconds - typicalSeconds) / 60));
+  const ratio = seconds / typicalSeconds;
+  if (ratio < 1.1 || delayMin < 3) return { label: 'Light', color: '#5FD47E', delayMin };
+  if (ratio < 1.3) return { label: 'Moderate', color: '#FFE08A', delayMin };
+  return { label: 'Heavy', color: '#FF8A80', delayMin };
 }
 
 export function navAppName(app: NavApp) {

@@ -16,6 +16,17 @@ export interface Place {
   message: string;
   /** Only send the text if you're starting near this place (e.g. "I am going to school" only from Home). null = always. */
   onlyIfNearId: string | null;
+  /** What you picked on the trip summary last time, so next time is one tap. */
+  prefs?: TripPrefs;
+}
+
+/** 'none' = just watch the map in Commute. */
+export type NavChoice = 'waze' | 'apple' | 'none';
+
+export interface TripPrefs {
+  text: boolean;
+  music: boolean;
+  nav: NavChoice;
 }
 
 export interface Contact {
@@ -36,8 +47,8 @@ export interface Settings {
   alertsSource: AlertsSource;
   contacts: Contact[];
   radiusMiles: number;
-  musicOn: boolean;
-  textOn: boolean;
+  /** Choices for searched places and saved places you haven't driven to yet. */
+  tripDefaults: TripPrefs;
   musicUrl: string;
   groupUrl: string;
   navApp: NavApp;
