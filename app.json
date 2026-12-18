@@ -2,7 +2,7 @@
   "expo": {
     "name": "Commute",
     "slug": "commute",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -13,6 +13,9 @@
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Commute uses your location to show drive times and to check if you're leaving home or school before texting your family.",
         "ITSAppUsesNonExemptEncryption": false
+      },
+      "entitlements": {
+        "com.apple.developer.weatherkit": true
       }
     },
     "plugins": [
@@ -25,6 +28,21 @@
     ],
     "runtimeVersion": {
       "policy": "appVersion"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "dfb81cb6-0c19-4486-b791-d38200fa0337"
+      }
+    },
+    "owner": "bsmangaru",
+    "updates": {
+      "url": "https://u.expo.dev/dfb81cb6-0c19-4486-b791-d38200fa0337"
+    },
+    "android": {
+      "permissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ]
     }
   }
 }

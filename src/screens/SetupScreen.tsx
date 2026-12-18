@@ -116,6 +116,19 @@ export default function SetupScreen({ onBack, onEditPlace }: { onBack: () => voi
             ))}
           </View>
 
+          <SectionLabel>Road alerts</SectionLabel>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Chip label="Off" selected={settings.alertsSource === 'off'} onPress={() => update((s) => ({ ...s, alertsSource: 'off' }))} />
+            <Chip
+              label="Sample alerts"
+              selected={settings.alertsSource === 'sample'}
+              onPress={() => update((s) => ({ ...s, alertsSource: 'sample' }))}
+            />
+          </View>
+          <Text style={[ui.rowSub, { marginHorizontal: 4 }]}>
+            Sample alerts are made up, for testing the map. 511NY shows up here once it's approved.
+          </Text>
+
           <SectionLabel>Links</SectionLabel>
           <View style={{ gap: 12 }}>
             <Field
@@ -139,7 +152,7 @@ export default function SetupScreen({ onBack, onEditPlace }: { onBack: () => voi
           </View>
 
           <Text style={[ui.rowSub, { marginHorizontal: 4, marginTop: 8 }]}>
-            Drive times: {isRouteAvailable ? 'Apple Maps (live traffic)' : 'only in your TestFlight build, not Expo Go'}
+            Drive times, place search and weather: {isRouteAvailable ? 'Apple Maps & Apple Weather' : 'only in your TestFlight build, not Expo Go'}
           </Text>
         </ScrollView>
       </KeyboardAvoidingView>

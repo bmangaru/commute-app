@@ -9,7 +9,7 @@ import { Button, Card } from '../components/ui';
 import { coordsOf, formatDuration, getHere, milesBetween } from '../geo';
 import { useSettings } from '../storage';
 import { C } from '../theme';
-import type { LatLng } from '../types';
+import type { LatLng, Place } from '../types';
 
 type StepKey = 'where' | 'text' | 'music' | 'nav';
 type StepState = 'waiting' | 'working' | 'done' | 'skipped' | 'failed';
@@ -17,9 +17,10 @@ type Step = { state: StepState; title: string; detail?: string; bubble?: string 
 
 const DEFAULT_REGION = { latitude: 41.13, longitude: -73.79, latitudeDelta: 0.3, longitudeDelta: 0.3 };
 
-export default function TripScreen({ placeId, onDone }: { placeId: string; onDone: () => void }) {
+export default function TripScreen({ place: start, onDone }: { place: Place; onDone: () => void }) {
   const { settings, update } = useSettings();
-  const place = settings.places.find((p) => p.id === placeId);
+  // Saved places pick up any edits; searched places are used as given.
+  const place: Place | undefined = settings.places.find((p) => p.id === start.id) ?? start;
   const nav = navAppName(settings.navApp);
 
   const [route, setRoute] = useState<DriveRoute | null>(null);

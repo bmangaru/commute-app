@@ -26,8 +26,14 @@ export interface Contact {
 
 export type NavApp = 'waze' | 'apple';
 
+/** Where road alerts come from. '511ny' gets added once the API key is approved. */
+export type AlertsSource = 'off' | 'sample';
+
 export interface Settings {
   places: Place[];
+  /** Places you searched for and drove to (newest first, max 5). */
+  recents: Place[];
+  alertsSource: AlertsSource;
   contacts: Contact[];
   radiusMiles: number;
   musicOn: boolean;

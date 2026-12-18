@@ -28,6 +28,8 @@ export const DEFAULTS: Settings = {
       onlyIfNearId: 'school',
     },
   ],
+  recents: [],
+  alertsSource: 'off',
   contacts: [
     { id: 'mom', name: 'Mom', phone: '' },
     { id: 'dad', name: 'Dad', phone: '' },
