@@ -149,10 +149,15 @@ export async function getNews(): Promise<Story[]> {
     .sort((a, b) => b.date - a.date);
 }
 
-/** Only Dutchess County stories of the chosen kind. */
+/** Anything older than this is hidden: old news isn't useful for driving. */
+export const MAX_AGE_DAYS = 7;
+const MAX_AGE_MS = MAX_AGE_DAYS * 24 * 3600 * 1000;
+export const isRecent = (t: number) => Date.now() - t <= MAX_AGE_MS;
+
+/** Only recent Dutchess County stories of the chosen kind. */
 export function filterNews(stories: Story[], filter: NewsFilter) {
   const kind = filter === 'weather' ? 'weather' : 'roads';
-  return stories.filter((s) => s.dutchess && s.kind === kind);
+  return stories.filter((s) => s.dutchess && s.kind === kind && isRecent(s.date));
 }
 
 // ---- Official National Weather Service warnings for Dutchess County ----
@@ -261,7 +266,7 @@ export async function getNysdotAdvisories(): Promise<Advisory[] | null> {
   const seen = new Set<string>();
   return pages
     .flatMap((p) => p ?? [])
-    .filter((a) => !seen.has(a.id) && seen.add(a.id))
+    .filter((a) => isRecent(a.date) && !seen.has(a.id) && seen.add(a.id))
     .sort((a, b) => Number(b.dutchess) - Number(a.dutchess) || b.date - a.date);
 }
 

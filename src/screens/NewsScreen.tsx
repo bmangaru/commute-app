@@ -18,7 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { getNearbyAlerts, RoadAlert, sortByDistance } from '../alerts';
 import { Chip, IconButton } from '../components/ui';
 import { getHere, milesBetween } from '../geo';
-import { Advisory, filterNews, getDutchessWarnings, getNews, getNysdotAdvisories, NYSDOT_REGION8_URL, Story, storyDate, WeatherWarning } from '../news';
+import { Advisory, filterNews, getDutchessWarnings, getNews, getNysdotAdvisories, MAX_AGE_DAYS, NYSDOT_REGION8_URL, Story, storyDate, WeatherWarning } from '../news';
 import { useSettings } from '../storage';
 import { C } from '../theme';
 import type { LatLng, NewsFilter } from '../types';
@@ -27,7 +27,7 @@ const PAD = 20;
 const CAROUSEL_MAX = 10;
 
 export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bottomInset: number; onSetup: () => void; onShowAlerts: () => void }) {
-  const { settings, update } = useSettings();
+  const { settings } = useSettings();
   const { width } = useWindowDimensions();
   const cardW = width - PAD * 2;
 
@@ -42,6 +42,9 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
   // undefined = loading, null = NYSDOT couldn't be reached
   const [advisories, setAdvisories] = useState<Advisory[] | null | undefined>(undefined);
   const [allAdvisories, setAllAdvisories] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
+  // Weather first: it's where most updates come from.
+  const [filter, setFilter] = useState<NewsFilter>('weather');
   const carousel = useRef<ScrollView>(null);
 
   // Stories and weather warnings load separately, so a slow source can't hold up the other.
@@ -49,6 +52,7 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
     getDutchessWarnings().then(setWarnings);
     getNysdotAdvisories().then(setAdvisories);
     setStories(await getNews());
+    setCheckedAt(Date.now());
   }, []);
 
   useEffect(() => {
@@ -69,7 +73,6 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
     setRefreshing(false);
   };
 
-  const filter: NewsFilter = settings.newsFilter === 'weather' ? 'weather' : 'roads';
   const shown = filterNews(stories ?? [], filter);
   const top = shown.slice(0, CAROUSEL_MAX);
 
@@ -89,7 +92,6 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
     setPage(Math.round(e.nativeEvent.contentOffset.x / cardW));
   };
 
-  const setFilter = (f: NewsFilter) => update((s) => ({ ...s, newsFilter: f }));
   const nearest = alerts[0];
 
   return (
@@ -144,9 +146,16 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
         </View>
 
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Chip label="Traffic" selected={filter === 'roads'} onPress={() => setFilter('roads')} />
           <Chip label={warnings.length ? `Weather · ${warnings.length} warning${warnings.length > 1 ? 's' : ''}` : 'Weather'} selected={filter === 'weather'} onPress={() => setFilter('weather')} />
+          <Chip label="Traffic" selected={filter === 'roads'} onPress={() => setFilter('roads')} />
         </View>
+
+        {filter === 'weather' && warnings.length === 0 && checkedAt ? (
+          <View style={[st.card, st.linkRow, { backgroundColor: '#14261B' }]}>
+            <Ionicons name="checkmark-circle" size={22} color="#5FD47E" />
+            <Text style={{ color: '#CFF5DA', fontSize: 15, fontWeight: '600', flex: 1 }}>No weather warnings for Dutchess County</Text>
+          </View>
+        ) : null}
 
         {filter === 'weather'
           ? warnings.map((w) => (
@@ -172,10 +181,12 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
         ) : shown.length === 0 ? (
           <View style={[st.card, { padding: 20, gap: 6 }]}>
             <Text style={{ color: C.text, fontSize: 16, fontWeight: '600' }}>
-              {stories.length === 0 ? "Couldn't load the news" : filter === 'roads' ? 'No Dutchess traffic news right now' : 'No weather news right now'}
+              {stories.length === 0 ? "Couldn't load the news" : filter === 'roads' ? 'No Dutchess traffic news this week' : 'No weather news this week'}
             </Text>
             <Text style={{ color: C.sub, fontSize: 14 }}>
-              {stories.length === 0 ? 'Check your connection and pull down to try again.' : filter === 'roads' ? 'Good sign. Check NYSDOT below for planned closures.' : 'Pull down later to check again.'}
+              {stories.length === 0
+                ? 'Check your connection and pull down to try again.'
+                : `Checked ${stories.length} Spectrum stories${checkedAt ? ` at ${new Date(checkedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : ''}. None were about Dutchess ${filter === 'roads' ? 'roads' : 'weather'} in the last ${MAX_AGE_DAYS} days.`}
             </Text>
           </View>
         ) : showAll ? (
@@ -227,7 +238,7 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
                 <Ionicons name="construct-outline" size={22} color={C.orange} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: C.text, fontSize: 16, fontWeight: '600' }}>
-                    {advisories === null ? "Couldn't load NYSDOT" : 'No Hudson Valley closures listed'}
+                    {advisories === null ? "Couldn't load NYSDOT" : `No Hudson Valley closures posted in the last ${MAX_AGE_DAYS} days`}
                   </Text>
                   <Text style={{ color: C.sub, fontSize: 13 }}>Open the travel advisories on dot.ny.gov</Text>
                 </View>
