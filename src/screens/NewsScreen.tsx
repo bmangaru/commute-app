@@ -18,7 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { getNearbyAlerts, RoadAlert, sortByDistance } from '../alerts';
 import { Chip, IconButton } from '../components/ui';
 import { getHere, milesBetween } from '../geo';
-import { filterNews, getDutchessWarnings, getNews, NYSDOT_REGION8_URL, Story, storyDate, WeatherWarning } from '../news';
+import { Advisory, filterNews, getDutchessWarnings, getNews, getNysdotAdvisories, NYSDOT_REGION8_URL, Story, storyDate, WeatherWarning } from '../news';
 import { useSettings } from '../storage';
 import { C } from '../theme';
 import type { LatLng, NewsFilter } from '../types';
@@ -39,11 +39,15 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
   const [alerts, setAlerts] = useState<RoadAlert[]>([]);
   const [alertsOn, setAlertsOn] = useState(false);
   const [warnings, setWarnings] = useState<WeatherWarning[]>([]);
+  // undefined = loading, null = NYSDOT couldn't be reached
+  const [advisories, setAdvisories] = useState<Advisory[] | null | undefined>(undefined);
+  const [allAdvisories, setAllAdvisories] = useState(false);
   const carousel = useRef<ScrollView>(null);
 
   // Stories and weather warnings load separately, so a slow source can't hold up the other.
   const load = useCallback(async () => {
     getDutchessWarnings().then(setWarnings);
+    getNysdotAdvisories().then(setAdvisories);
     setStories(await getNews());
   }, []);
 
@@ -209,21 +213,74 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
         )}
 
         {filter === 'roads' ? (
-          <Pressable accessibilityRole="link" onPress={() => Linking.openURL(NYSDOT_REGION8_URL).catch(() => {})} style={[st.card, st.linkRow]}>
-            <Ionicons name="construct-outline" size={22} color={C.orange} />
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: C.text, fontSize: 16, fontWeight: '600' }}>NYSDOT planned closures</Text>
-              <Text style={{ color: C.sub, fontSize: 13 }}>Hudson Valley (Region 8) travel advisories</Text>
+          <View style={{ gap: 10, marginTop: 6 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text style={st.h2}>Planned closures</Text>
+              <Pressable onPress={() => Linking.openURL(NYSDOT_REGION8_URL).catch(() => {})} hitSlop={8}>
+                <Text style={{ color: C.blue, fontSize: 15, fontWeight: '700' }}>NYSDOT ›</Text>
+              </Pressable>
             </View>
-            <Ionicons name="open-outline" size={18} color={C.sub} />
-          </Pressable>
+            {advisories === undefined ? (
+              <ActivityIndicator color={C.sub} style={{ paddingVertical: 20 }} />
+            ) : advisories === null || advisories.length === 0 ? (
+              <Pressable accessibilityRole="link" onPress={() => Linking.openURL(NYSDOT_REGION8_URL).catch(() => {})} style={[st.card, st.linkRow]}>
+                <Ionicons name="construct-outline" size={22} color={C.orange} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: C.text, fontSize: 16, fontWeight: '600' }}>
+                    {advisories === null ? "Couldn't load NYSDOT" : 'No Hudson Valley closures listed'}
+                  </Text>
+                  <Text style={{ color: C.sub, fontSize: 13 }}>Open the travel advisories on dot.ny.gov</Text>
+                </View>
+                <Ionicons name="open-outline" size={18} color={C.sub} />
+              </Pressable>
+            ) : (
+              <>
+                {(allAdvisories ? advisories : advisories.slice(0, 5)).map((a) => (
+                  <AdvisoryCard key={a.id} advisory={a} />
+                ))}
+                {advisories.length > 5 ? (
+                  <Pressable onPress={() => setAllAdvisories((v) => !v)} style={{ alignSelf: 'center', padding: 8 }} hitSlop={8}>
+                    <Text style={{ color: C.blue, fontSize: 15, fontWeight: '700' }}>
+                      {allAdvisories ? 'Show fewer' : `Show all ${advisories.length}`}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </>
+            )}
+          </View>
         ) : null}
 
         <Text style={{ color: '#6B7482', fontSize: 12, textAlign: 'center', marginTop: 4 }}>
-          Dutchess County stories from Spectrum News 1{filter === 'weather' ? ' and National Weather Service warnings' : ''}. Pull down to refresh.
+          {filter === 'weather'
+            ? 'Dutchess County warnings from the National Weather Service and forecasts from Spectrum News 1.'
+            : 'Dutchess County stories from Spectrum News 1. Hudson Valley closures from NYSDOT, Dutchess first.'}{' '}
+          Pull down to refresh.
         </Text>
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function AdvisoryCard({ advisory }: { advisory: Advisory }) {
+  const when = new Date(advisory.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return (
+    <Pressable accessibilityRole="link" onPress={() => Linking.openURL(advisory.link).catch(() => {})} style={[st.card, st.advisory]}>
+      <View style={st.advisoryIcon}>
+        <Ionicons name="construct" size={20} color={C.orange} />
+      </View>
+      <View style={{ flex: 1, gap: 6 }}>
+        <Text style={{ color: C.text, fontSize: 16, fontWeight: '600', lineHeight: 21 }}>{advisory.title}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          {advisory.dutchess ? (
+            <Text style={st.dutchessChip}>DUTCHESS</Text>
+          ) : advisory.county ? (
+            <Text style={st.countyChip}>{advisory.county.toUpperCase()}</Text>
+          ) : null}
+          <Text style={{ color: C.sub, fontSize: 13 }}>NYSDOT · {when}</Text>
+        </View>
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={C.sub} />
+    </Pressable>
   );
 }
 
@@ -271,6 +328,10 @@ const st = StyleSheet.create({
   summary: { color: C.sub, fontSize: 15, lineHeight: 22 },
   warning: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 14, borderRadius: 16, backgroundColor: '#3A1D1D', borderWidth: 1, borderColor: '#6B2C2C' },
   linkRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16 },
+  advisory: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16 },
+  advisoryIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: C.orangeDeep, alignItems: 'center', justifyContent: 'center' },
+  dutchessChip: { color: '#3A2A17', backgroundColor: C.orange, fontSize: 11, fontWeight: '800', letterSpacing: 0.6, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, overflow: 'hidden' },
+  countyChip: { color: C.faint, backgroundColor: C.line, fontSize: 11, fontWeight: '700', letterSpacing: 0.6, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, overflow: 'hidden' },
   pager: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 24 },
   arrow: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: '#39414D', alignItems: 'center', justifyContent: 'center' },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#39414D' },

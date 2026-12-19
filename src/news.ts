@@ -189,8 +189,81 @@ export async function getDutchessWarnings(): Promise<WeatherWarning[]> {
   }
 }
 
-/** NYSDOT planned closures for Region 8 (Hudson Valley). No feed exists, so the app links to the list. */
+// ---- NYSDOT travel advisories (planned closures), Region 8 = Hudson Valley ----
+
+/** The public list page. There's no feed, so Commute reads the list and keeps Region 8. */
 export const NYSDOT_REGION8_URL = 'https://dot.ny.gov/travel-advisories';
+
+export interface Advisory {
+  id: string;
+  title: string;
+  link: string;
+  date: number;
+  county: string | null;
+  dutchess: boolean;
+}
+
+const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+
+function advisoryDate(day: string, time?: string, zone?: string): number {
+  const m = day.match(/([A-Za-z]+)\s+(\d{1,2}),\s+(\d{4})/);
+  if (!m) return Date.now();
+  const month = MONTH_NAMES.indexOf(m[1].toLowerCase());
+  let hour = 0;
+  let minute = 0;
+  const t = time?.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+  if (t) {
+    hour = (Number(t[1]) % 12) + (t[3].toUpperCase() === 'PM' ? 12 : 0);
+    minute = Number(t[2]);
+  }
+  const offset = zone?.toUpperCase() === 'EDT' ? 4 : 5;
+  return Date.UTC(Number(m[3]), Math.max(0, month), Number(m[2]), hour + offset, minute);
+}
+
+/** Reads "Region 8  <title link>  December 04, 2026 | 10:00 AM EST" entries out of the page. */
+export function parseAdvisories(html: string): Advisory[] {
+  // Turn links into markers, drop every other tag, and squash whitespace.
+  const text = decode(
+    html
+      .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_m, href, inner) => ` [[${href}|${inner.replace(/<[^>]+>/g, ' ')}]] `)
+      .replace(/<[^>]+>/g, ' '),
+  ).replace(/\s+/g, ' ');
+
+  const out: Advisory[] = [];
+  // "Region 8" may itself be a link (a region tag), so allow it inside a marker too.
+  const re = /(?:\[\[[^|\]]+\|\s*)?Region\s+(\d{1,2})\s*(?:\]\])?\s*\[\[([^|\]]+)\|([^\]]+)\]\]\s*([A-Z][a-z]+\s+\d{1,2},\s+\d{4})(?:\s*\|\s*(\d{1,2}:\d{2}\s*[AP]M)\s*(E[SD]T)?)?/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    if (m[1] !== '8') continue;
+    const title = m[3].trim();
+    const link = m[2].startsWith('http') ? m[2] : `https://dot.ny.gov${m[2].startsWith('/') ? '' : '/'}${m[2]}`;
+    const county = title.match(/([A-Z][a-z]+)\s+Count(?:y|ies)/)?.[1] ?? null;
+    out.push({ id: link, title, link, date: advisoryDate(m[4], m[5], m[6]), county, dutchess: DUTCHESS.test(title) });
+  }
+  return out;
+}
+
+/** Hudson Valley (Region 8) advisories from the first few pages, Dutchess first, newest first. */
+export async function getNysdotAdvisories(): Promise<Advisory[] | null> {
+  const pages = await Promise.all(
+    [0, 1, 2].map(async (page) => {
+      try {
+        const res = await fetchWithTimeout(`${NYSDOT_REGION8_URL}${page ? `?page=${page}` : ''}`, { headers: { Accept: 'text/html' } });
+        if (!res.ok) return null;
+        return parseAdvisories(await res.text());
+      } catch {
+        return null;
+      }
+    }),
+  );
+  if (pages.every((p) => p == null)) return null; // couldn't reach NYSDOT at all
+  const seen = new Set<string>();
+  return pages
+    .flatMap((p) => p ?? [])
+    .filter((a) => !seen.has(a.id) && seen.add(a.id))
+    .sort((a, b) => Number(b.dutchess) - Number(a.dutchess) || b.date - a.date);
+}
 
 export function storyDate(t: number) {
   const mins = Math.round((Date.now() - t) / 60_000);
