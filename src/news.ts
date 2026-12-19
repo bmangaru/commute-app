@@ -9,19 +9,49 @@ export interface Story {
   date: number;
   source: string;
   kind: 'roads' | 'weather' | 'other';
+  dutchess: boolean;
 }
 
-// Spectrum News 1 Hudson Valley's public RSS feeds (spectrumlocalnews.com/nys/hudson-valley/rss).
 // RSS is how outlets share headlines with apps: we show the headline, a short summary and the
 // photo, and "Read article" opens the full story on their site.
-const FEEDS = [
+// Spectrum News 1 Hudson Valley's public RSS feeds (spectrumlocalnews.com/nys/hudson-valley/rss).
+// Public Safety carries crashes and closures; the weather blog is the Hudson Valley forecast.
+const FEEDS: { source: string; url: string; weatherBlog?: boolean }[] = [
   { source: 'Spectrum News 1', url: 'https://spectrumlocalnews.com/services/contentfeed.nys%7Chudson-valley%7Cpublic-safety.landing.rss' },
-  { source: 'Spectrum News 1', url: 'https://spectrumlocalnews.com/services/contentfeed.nys%7Chudson-valley%7Cnews.landing.rss' },
-  { source: 'Spectrum News 1', url: 'https://spectrumlocalnews.com/services/contentfeed.nys%7Chudson-valley%7Cweather%7Cweather-blogs.landing.rss' },
+  { source: 'Spectrum News 1', url: 'https://spectrumlocalnews.com/services/contentfeed.nys%7Chudson-valley%7Cweather%7Cweather-blogs.landing.rss', weatherBlog: true },
 ];
 
-const ROAD_WORDS = /\b(traffic|crash|collision|accident|road|roads|highway|parkway|taconic|thruway|interstate|i-84|i-87|route \d+|bridge|closure|closed|lane|detour|construction|roadwork|dot|driver|drivers|driving|commute|vehicle|car|truck|tractor-trailer|motorist|pedestrian|metro-north|train)\b/i;
-const WEATHER_WORDS = /\b(weather|storm|snow|snowfall|ice|icy|sleet|freezing|rain|flood|flooding|wind|winds|nor'easter|cold|heat|forecast|blizzard|fog|power outage|outages)\b/i;
+// Traffic stories must be about the road (headline words), and in Dutchess County.
+const ROAD_WORDS = /\b(traffic|crash|crashes|collision|wreck|rollover|pileup|pile-up|road closed|road closure|closure|closures|closed|lane|lanes|detour|roadwork|road work|paving|parkway|thruway|interstate|i-84|i-87|route \d+[a-z]?|bridge|tractor-trailer|motorist|motorists|pedestrian struck|hit-and-run|dwi|delays|gridlock|traffic light|signal)\b/i;
+const WEATHER_WORDS = /\b(weather|storm|snow|snowfall|ice|icy|sleet|freezing|rain|flood|flooding|wind|winds|nor'easter|cold|heat|forecast|blizzard|fog|power outage|outages|thunderstorm|tornado)\b/i;
+
+/** Towns, villages, hamlets, roads and bridges in Dutchess County. */
+const DUTCHESS = new RegExp(
+  '\\b(' +
+    [
+      'dutchess', 'poughkeepsie', 'beacon', 'fishkill', 'east fishkill', 'wappinger', 'wappingers', 'wappingers falls',
+      'hyde park', 'rhinebeck', 'rhinecliff', 'red hook', 'tivoli', 'staatsburg', 'millbrook', 'pawling', 'dover', 'dover plains',
+      'wingdale', 'amenia', 'millerton', 'pine plains', 'stanfordville', 'stanford', 'clinton corners', 'salt point',
+      'pleasant valley', 'lagrange', 'la grange', 'lagrangeville', 'hopewell junction', 'hopewell', 'beekman', 'poughquag',
+      'union vale', 'verbank', 'stormville', 'holmes', 'billings', 'chelsea', 'glenham', 'arlington', 'spackenkill',
+      'milan', 'northeast', 'north east', 'mid-hudson bridge', 'newburgh-beacon bridge', 'walkway over the hudson',
+      'route 9d', 'route 9g', 'route 44', 'route 55', 'route 82', 'route 376', 'route 199', 'route 308', 'route 343',
+      'marist', 'vassar', 'dutchess community college',
+    ].join('|') +
+    ')\\b',
+  'i',
+);
+
+/** fetch that gives up after `ms` instead of hanging forever on a slow server. */
+async function fetchWithTimeout(url: string, init: RequestInit = {}, ms = 10_000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function decode(s: string) {
   return s
@@ -78,7 +108,7 @@ function plain(html: string) {
   return decode(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-function parse(xml: string, source: string): Story[] {
+function parse(xml: string, source: string, weatherBlog = false): Story[] {
   const items = xml.match(/<item[\s>][\s\S]*?<\/item>/gi) ?? [];
   return items.map((item) => {
     const title = plain(tag(item, 'title'));
@@ -87,8 +117,15 @@ function parse(xml: string, source: string): Story[] {
     const link = plain(tag(item, 'link')) || plain(tag(item, 'guid'));
     const date = parseDate(tag(item, 'pubDate'));
     const text = `${title} ${summary}`;
-    const kind: Story['kind'] = ROAD_WORDS.test(text) ? 'roads' : WEATHER_WORDS.test(text) ? 'weather' : 'other';
-    return { id: link || title, title, summary, link, image: imageOf(item, rawDesc), date, source, kind };
+    // Decide by the headline so a passing mention in the summary doesn't count.
+    const kind: Story['kind'] = weatherBlog || WEATHER_WORDS.test(title)
+      ? 'weather'
+      : ROAD_WORDS.test(title)
+        ? 'roads'
+        : 'other';
+    // The weather blog is the Hudson Valley forecast, which always covers Dutchess.
+    const dutchess = weatherBlog || DUTCHESS.test(text);
+    return { id: link || title, title, summary, link, image: imageOf(item, rawDesc), date, source, kind, dutchess };
   });
 }
 
@@ -97,9 +134,9 @@ export async function getNews(): Promise<Story[]> {
   const results = await Promise.all(
     FEEDS.map(async (f) => {
       try {
-        const res = await fetch(f.url, { headers: { Accept: 'application/rss+xml, application/xml, text/xml' } });
+        const res = await fetchWithTimeout(f.url, { headers: { Accept: 'application/rss+xml, application/xml, text/xml' } });
         if (!res.ok) return [];
-        return parse(await res.text(), f.source);
+        return parse(await res.text(), f.source, f.weatherBlog);
       } catch {
         return [];
       }
@@ -112,10 +149,48 @@ export async function getNews(): Promise<Story[]> {
     .sort((a, b) => b.date - a.date);
 }
 
+/** Only Dutchess County stories of the chosen kind. */
 export function filterNews(stories: Story[], filter: NewsFilter) {
-  if (filter === 'all') return stories;
-  return stories.filter((s) => s.kind === filter);
+  const kind = filter === 'weather' ? 'weather' : 'roads';
+  return stories.filter((s) => s.dutchess && s.kind === kind);
 }
+
+// ---- Official National Weather Service warnings for Dutchess County ----
+
+export interface WeatherWarning {
+  id: string;
+  event: string;
+  headline: string;
+  severity: string;
+  ends: number | null;
+  url: string;
+}
+
+/** NWS county code for Dutchess (FIPS 36027). Returns county and zone alerts for the county. */
+const DUTCHESS_NWS = 'NYC027';
+
+export async function getDutchessWarnings(): Promise<WeatherWarning[]> {
+  try {
+    const res = await fetchWithTimeout(`https://api.weather.gov/alerts/active?zone=${DUTCHESS_NWS}`, {
+      headers: { Accept: 'application/geo+json' },
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (data.features ?? []).map((f: any) => ({
+      id: f.id ?? f.properties?.id,
+      event: f.properties?.event ?? 'Weather alert',
+      headline: f.properties?.headline ?? '',
+      severity: f.properties?.severity ?? '',
+      ends: Date.parse(f.properties?.ends ?? f.properties?.expires ?? '') || null,
+      url: `https://forecast.weather.gov/MapClick.php?lat=41.75&lon=-73.75`,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+/** NYSDOT planned closures for Region 8 (Hudson Valley). No feed exists, so the app links to the list. */
+export const NYSDOT_REGION8_URL = 'https://dot.ny.gov/travel-advisories';
 
 export function storyDate(t: number) {
   const mins = Math.round((Date.now() - t) / 60_000);

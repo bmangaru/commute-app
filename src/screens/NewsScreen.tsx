@@ -41,10 +41,10 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
   const [warnings, setWarnings] = useState<WeatherWarning[]>([]);
   const carousel = useRef<ScrollView>(null);
 
+  // Stories and weather warnings load separately, so a slow source can't hold up the other.
   const load = useCallback(async () => {
-    const [news, warn] = await Promise.all([getNews(), getDutchessWarnings()]);
-    setStories(news);
-    setWarnings(warn);
+    getDutchessWarnings().then(setWarnings);
+    setStories(await getNews());
   }, []);
 
   useEffect(() => {
