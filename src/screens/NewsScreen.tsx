@@ -18,7 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { getNearbyAlerts, RoadAlert, sortByDistance } from '../alerts';
 import { Chip, IconButton } from '../components/ui';
 import { getHere, milesBetween } from '../geo';
-import { filterNews, getNews, Story, storyDate } from '../news';
+import { filterNews, getDutchessWarnings, getNews, NYSDOT_REGION8_URL, Story, storyDate, WeatherWarning } from '../news';
 import { useSettings } from '../storage';
 import { C } from '../theme';
 import type { LatLng, NewsFilter } from '../types';
@@ -38,11 +38,13 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
   const [here, setHere] = useState<LatLng | null>(null);
   const [alerts, setAlerts] = useState<RoadAlert[]>([]);
   const [alertsOn, setAlertsOn] = useState(false);
+  const [warnings, setWarnings] = useState<WeatherWarning[]>([]);
   const carousel = useRef<ScrollView>(null);
 
   const load = useCallback(async () => {
-    const news = await getNews();
+    const [news, warn] = await Promise.all([getNews(), getDutchessWarnings()]);
     setStories(news);
+    setWarnings(warn);
   }, []);
 
   useEffect(() => {
@@ -63,14 +65,15 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
     setRefreshing(false);
   };
 
-  const shown = filterNews(stories ?? [], settings.newsFilter);
+  const filter: NewsFilter = settings.newsFilter === 'weather' ? 'weather' : 'roads';
+  const shown = filterNews(stories ?? [], filter);
   const top = shown.slice(0, CAROUSEL_MAX);
 
   // Back to the first story whenever the filter changes.
   useEffect(() => {
     setPage(0);
     carousel.current?.scrollTo({ x: 0, animated: false });
-  }, [settings.newsFilter]);
+  }, [filter]);
 
   const goTo = (i: number) => {
     const next = Math.max(0, Math.min(top.length - 1, i));
@@ -128,7 +131,7 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
         ) : null}
 
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-          <Text style={st.h2}>Local news</Text>
+          <Text style={st.h2}>Dutchess County</Text>
           {!showAll && shown.length > 1 ? (
             <Pressable onPress={() => setShowAll(true)} hitSlop={8}>
               <Text style={{ color: C.blue, fontSize: 15, fontWeight: '700' }}>See all ›</Text>
@@ -137,10 +140,26 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
         </View>
 
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Chip label="All" selected={settings.newsFilter === 'all'} onPress={() => setFilter('all')} />
-          <Chip label="Roads & traffic" selected={settings.newsFilter === 'roads'} onPress={() => setFilter('roads')} />
-          <Chip label="Weather" selected={settings.newsFilter === 'weather'} onPress={() => setFilter('weather')} />
+          <Chip label="Traffic" selected={filter === 'roads'} onPress={() => setFilter('roads')} />
+          <Chip label={warnings.length ? `Weather · ${warnings.length} warning${warnings.length > 1 ? 's' : ''}` : 'Weather'} selected={filter === 'weather'} onPress={() => setFilter('weather')} />
         </View>
+
+        {filter === 'weather'
+          ? warnings.map((w) => (
+              <Pressable key={w.id} accessibilityRole="link" onPress={() => Linking.openURL(w.url).catch(() => {})} style={st.warning}>
+                <Ionicons name="warning" size={22} color="#FF8A80" />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={{ color: '#FFD3CF', fontSize: 16, fontWeight: '700' }}>{w.event}</Text>
+                  {w.headline ? (
+                    <Text style={{ color: '#E0A9A3', fontSize: 13, lineHeight: 18 }} numberOfLines={3}>
+                      {w.headline}
+                    </Text>
+                  ) : null}
+                  <Text style={{ color: '#E0A9A3', fontSize: 12 }}>National Weather Service · Dutchess County</Text>
+                </View>
+              </Pressable>
+            ))
+          : null}
 
         {stories == null ? (
           <View style={{ paddingVertical: 80, alignItems: 'center' }}>
@@ -149,10 +168,10 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
         ) : shown.length === 0 ? (
           <View style={[st.card, { padding: 20, gap: 6 }]}>
             <Text style={{ color: C.text, fontSize: 16, fontWeight: '600' }}>
-              {stories.length === 0 ? "Couldn't load the news" : 'No stories like that right now'}
+              {stories.length === 0 ? "Couldn't load the news" : filter === 'roads' ? 'No Dutchess traffic news right now' : 'No weather news right now'}
             </Text>
             <Text style={{ color: C.sub, fontSize: 14 }}>
-              {stories.length === 0 ? 'Check your connection and pull down to try again.' : 'Try "All" to see every local story.'}
+              {stories.length === 0 ? 'Check your connection and pull down to try again.' : filter === 'roads' ? 'Good sign. Check NYSDOT below for planned closures.' : 'Pull down later to check again.'}
             </Text>
           </View>
         ) : showAll ? (
@@ -189,8 +208,19 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
           </>
         )}
 
+        {filter === 'roads' ? (
+          <Pressable accessibilityRole="link" onPress={() => Linking.openURL(NYSDOT_REGION8_URL).catch(() => {})} style={[st.card, st.linkRow]}>
+            <Ionicons name="construct-outline" size={22} color={C.orange} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: C.text, fontSize: 16, fontWeight: '600' }}>NYSDOT planned closures</Text>
+              <Text style={{ color: C.sub, fontSize: 13 }}>Hudson Valley (Region 8) travel advisories</Text>
+            </View>
+            <Ionicons name="open-outline" size={18} color={C.sub} />
+          </Pressable>
+        ) : null}
+
         <Text style={{ color: '#6B7482', fontSize: 12, textAlign: 'center', marginTop: 4 }}>
-          Headlines from Spectrum News 1 Hudson Valley. Pull down to refresh.
+          Dutchess County stories from Spectrum News 1{filter === 'weather' ? ' and National Weather Service warnings' : ''}. Pull down to refresh.
         </Text>
       </ScrollView>
     </SafeAreaView>
@@ -239,6 +269,8 @@ const st = StyleSheet.create({
   kicker: { color: C.orange, fontSize: 12, fontWeight: '700', letterSpacing: 1.2 },
   headline: { color: C.text, fontSize: 22, fontWeight: '700', lineHeight: 28 },
   summary: { color: C.sub, fontSize: 15, lineHeight: 22 },
+  warning: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 14, borderRadius: 16, backgroundColor: '#3A1D1D', borderWidth: 1, borderColor: '#6B2C2C' },
+  linkRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16 },
   pager: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 24 },
   arrow: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: '#39414D', alignItems: 'center', justifyContent: 'center' },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#39414D' },
