@@ -15,8 +15,10 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { getWeather, Weather } from '../../modules/commute-route';
 import { getNearbyAlerts, RoadAlert, sortByDistance } from '../alerts';
 import { Chip, IconButton } from '../components/ui';
+import WeatherPanel from '../components/WeatherPanel';
 import { getHere, milesBetween } from '../geo';
 import { Advisory, filterNews, getDutchessWarnings, getNews, getNysdotAdvisories, MAX_AGE_DAYS, NYSDOT_REGION8_URL, Story, storyDate, WeatherWarning } from '../news';
 import { useSettings } from '../storage';
@@ -43,6 +45,7 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
   const [advisories, setAdvisories] = useState<Advisory[] | null | undefined>(undefined);
   const [allAdvisories, setAllAdvisories] = useState(false);
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
+  const [weather, setWeather] = useState<Weather | null | undefined>(undefined);
   // Weather first: it's where most updates come from.
   const [filter, setFilter] = useState<NewsFilter>('weather');
   const carousel = useRef<ScrollView>(null);
@@ -60,6 +63,11 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
     getHere().then(setHere);
   }, [load]);
 
+  // Current conditions for where you are (Apple Weather).
+  useEffect(() => {
+    if (here) getWeather(here).then(setWeather);
+  }, [here]);
+
   useEffect(() => {
     getNearbyAlerts(settings.alertsSource, here).then((r) => {
       setAlertsOn(r.connected);
@@ -69,6 +77,7 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
 
   const refresh = async () => {
     setRefreshing(true);
+    if (here) getWeather(here).then(setWeather);
     await load();
     setRefreshing(false);
   };
@@ -174,10 +183,22 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
             ))
           : null}
 
+        {filter === 'weather' ? (
+          weather ? (
+            <WeatherPanel w={weather} showAlerts={false} />
+          ) : weather === undefined ? (
+            <ActivityIndicator color={C.sub} style={{ paddingVertical: 24 }} />
+          ) : null
+        ) : null}
+
+        {filter === 'weather' ? <Text style={[st.h2, { marginTop: 6 }]}>Weather news</Text> : null}
+
         {stories == null ? (
           <View style={{ paddingVertical: 80, alignItems: 'center' }}>
             <ActivityIndicator color={C.sub} />
           </View>
+        ) : shown.length === 0 && filter === 'weather' && stories.length > 0 ? (
+          <Text style={{ color: C.sub, fontSize: 14 }}>No weather stories from Spectrum in the last {MAX_AGE_DAYS} days.</Text>
         ) : shown.length === 0 ? (
           <View style={[st.card, { padding: 20, gap: 6 }]}>
             <Text style={{ color: C.text, fontSize: 16, fontWeight: '600' }}>
