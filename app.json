@@ -13,7 +13,8 @@
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Commute uses your location to show drive times and to check if you're leaving home or school before texting your family.",
         "ITSAppUsesNonExemptEncryption": false,
-        "NSAppleMusicUsageDescription": "Commute plays your music playlist while you drive."
+        "NSAppleMusicUsageDescription": "Commute plays your music playlist while you drive.",
+        "NSPhotoLibraryUsageDescription": "Commute doesn't use your photos. This is required by a system library the app includes."
       },
       "entitlements": {
         "com.apple.developer.weatherkit": true
