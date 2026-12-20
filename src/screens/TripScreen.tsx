@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
 import React, { useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
@@ -14,7 +15,8 @@ import type { LatLng, NavChoice, Place, TripPrefs } from '../types';
 import { getHazards, HAZARD_INFO, prettyCondition } from '../weather';
 
 const REFRESH_MS = 2 * 60 * 1000;
-const ARRIVED_MILES = 0.15;
+const ARRIVED_MILES = 0.12; // about 200 m: you're in the parking lot
+const TRAIL_STEP_METERS = 10;
 
 type Phase = 'summary' | 'driving';
 type TextStatus = 'none' | 'sent' | 'cancelled' | 'failed';
@@ -35,6 +37,14 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
   const [alerts, setAlerts] = useState<RoadAlert[]>([]);
   const [textStatus, setTextStatus] = useState<TextStatus>('none');
   const [arrived, setArrived] = useState(false);
+  // Where you've actually driven (drawn gray) and whether the map follows you.
+  const [trail, setTrail] = useState<LatLng[]>([]);
+  const [follow, setFollow] = useState(true);
+  const followRef = useRef(true);
+  const hereRef = useRef<LatLng | null>(null);
+  const drivenMeters = useRef(0);
+  const startedAt = useRef<number | null>(null);
+  const arrivedAt = useRef<number | null>(null);
 
   const mapRef = useRef<MapView>(null);
   const pendingNav = useRef<'waze' | 'apple' | null>(null);
@@ -47,7 +57,11 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
     milesRecorded.current = true;
     const vehicleId = settings.activeVehicleId ?? settings.vehicles[0]?.id;
     if (!vehicleId) return;
-    const drivenMiles = Math.max(0, startMeters.current - (remainingMeters ?? 0)) / 1609.34;
+    // The GPS trail is the real distance; fall back to the route length if it's empty.
+    const drivenMiles =
+      drivenMeters.current > 0
+        ? drivenMeters.current / 1609.34
+        : Math.max(0, startMeters.current - (remainingMeters ?? 0)) / 1609.34;
     if (drivenMiles < 0.1) return;
     update((s) => ({
       ...s,
@@ -86,24 +100,77 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ---- While driving: refresh the drive time and watch for arrival ----
+  // ---- While driving: follow your location live, gray out the road behind you, detect arrival ----
+  const arrive = () => {
+    if (arrivedAt.current) return;
+    arrivedAt.current = Date.now();
+    setArrived(true);
+    recordMiles(0);
+    followRef.current = false;
+    setFollow(false);
+  };
+
+  const followCamera = (p: LatLng, heading?: number | null) => {
+    mapRef.current?.animateCamera(
+      { center: p, pitch: 45, altitude: 900, zoom: 17, ...(heading != null && heading >= 0 ? { heading } : {}) },
+      { duration: 700 },
+    );
+  };
+
   useEffect(() => {
     if (phase !== 'driving' || !dest || arrived) return;
-    const tick = async () => {
-      const me = await getHere();
+    let cancelled = false;
+    let sub: Location.LocationSubscription | null = null;
+
+    (async () => {
+      const watch = await Location.watchPositionAsync(
+        { accuracy: Location.Accuracy.BestForNavigation, distanceInterval: 8, timeInterval: 1500 },
+        (loc) => {
+          const me = { latitude: loc.coords.latitude, longitude: loc.coords.longitude };
+          hereRef.current = me;
+          setHere(me);
+          setTrail((t) => {
+            const last = t[t.length - 1];
+            if (last) {
+              const d = milesBetween(last, me) * 1609.34;
+              if (d < TRAIL_STEP_METERS) return t;
+              drivenMeters.current += d;
+            }
+            return [...t, me];
+          });
+          if (followRef.current) followCamera(me, loc.coords.heading);
+          if (milesBetween(me, dest) <= ARRIVED_MILES) arrive();
+        },
+      );
+      if (cancelled) watch.remove();
+      else sub = watch;
+    })();
+
+    // New drive time and route every 2 minutes.
+    const id = setInterval(async () => {
+      const me = hereRef.current;
       if (!me) return;
-      setHere(me);
-      if (milesBetween(me, dest) <= ARRIVED_MILES) {
-        setArrived(true);
-        recordMiles(0);
-        return;
-      }
       const r = await getDriveRoute(me, dest);
-      if (r) setRoute(r);
+      if (r && !cancelled) setRoute(r);
+    }, REFRESH_MS);
+
+    return () => {
+      cancelled = true;
+      sub?.remove();
+      clearInterval(id);
     };
-    const id = setInterval(tick, REFRESH_MS);
-    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, dest, arrived]);
+
+  // When you arrive, zoom out to show the whole drive.
+  useEffect(() => {
+    if (!arrived) return;
+    const pts = [...trail, ...(dest ? [dest] : [])];
+    if (pts.length > 1) {
+      mapRef.current?.fitToCoordinates(pts, { edgePadding: { top: 200, right: 60, bottom: 260, left: 60 }, animated: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arrived]);
 
   // ---- If music opened first, open directions once you come back ----
   useEffect(() => {
@@ -166,6 +233,12 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
     }
     setPhase('driving');
     startMeters.current = route?.meters ?? null;
+    startedAt.current = Date.now();
+    if (here) {
+      hereRef.current = here;
+      setTrail([here]);
+      followCamera(here);
+    }
 
     const music = prefs.music && hasMusic;
     if (music) {
@@ -193,12 +266,28 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
       style={StyleSheet.absoluteFill}
       showsTraffic
       showsUserLocation
-      followsUserLocation={phase === 'driving'}
+      onPanDrag={() => {
+        if (phase === 'driving' && followRef.current) {
+          followRef.current = false;
+          setFollow(false);
+        }
+      }}
       showsCompass={false}
       userInterfaceStyle="dark"
       initialRegion={dest ? { ...dest, latitudeDelta: 0.2, longitudeDelta: 0.2 } : { latitude: 41.13, longitude: -73.79, latitudeDelta: 0.3, longitudeDelta: 0.3 }}
     >
-      {route ? <Polyline coordinates={route.coordinates} strokeColor={C.blue} strokeWidth={6} /> : null}
+      {phase === 'driving' && trail.length > 1 ? (
+        <Polyline coordinates={trail} strokeColor="#7D8794" strokeWidth={7} lineCap="round" lineJoin="round" />
+      ) : null}
+      {route && !arrived ? (
+        <Polyline
+          coordinates={phase === 'driving' ? remainingRoute(route.coordinates, here) : route.coordinates}
+          strokeColor={C.blue}
+          strokeWidth={7}
+          lineCap="round"
+          lineJoin="round"
+        />
+      ) : null}
       {dest ? <Marker coordinate={dest} title={place.name} pinColor={C.blue} /> : null}
       {alerts.map((a) => (
         <Marker key={a.id} coordinate={a} title={a.title} description={`${a.road} · ${a.source}`}>
@@ -210,6 +299,14 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
     </MapView>
   );
 
+  const tripSummary = (() => {
+    if (!arrivedAt.current) return '';
+    const at = new Date(arrivedAt.current).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    const mins = startedAt.current ? Math.max(1, Math.round((arrivedAt.current - startedAt.current) / 60000)) : null;
+    const mi = drivenMeters.current > 0 ? (drivenMeters.current / 1609.34).toFixed(1) : null;
+    return [`Arrived ${at}`, mins ? `${mins} min` : null, mi ? `${mi} mi` : null].filter(Boolean).join(' · ');
+  })();
+
   // ===================== Driving: just the map =====================
   if (phase === 'driving') {
     const miles = route ? route.meters / 1609.34 : null;
@@ -220,9 +317,13 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
         <View style={[st.driveTop, { top: insets.top + 8 }]}>
           <View style={st.driveCard}>
             {arrived ? (
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={st.driveSmall}>You've arrived</Text>
+              <View style={{ flex: 1, gap: 4 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Ionicons name="checkmark-circle" size={18} color={C.green} />
+                  <Text style={[st.driveSmall, { color: '#A6D9B5' }]}>You've arrived</Text>
+                </View>
                 <Text style={st.driveBig}>{place.name}</Text>
+                <Text style={st.driveSmall}>{tripSummary}</Text>
               </View>
             ) : (
               <View style={{ flex: 1, gap: 2 }}>
@@ -231,7 +332,7 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
                   {route ? `${formatDuration(route.seconds)} · ${arrivalTime(route.seconds)}` : '—'}
                 </Text>
                 <Text style={st.driveSmall}>
-                  {miles != null ? `${miles.toFixed(1)} mi left · ` : ''}updates every 2 min
+                  {miles != null ? `${miles.toFixed(1)} mi left` : 'Finding route…'}
                 </Text>
               </View>
             )}
@@ -253,6 +354,22 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
           ) : null}
         </View>
 
+        {!follow && !arrived ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Follow my location"
+            onPress={() => {
+              followRef.current = true;
+              setFollow(true);
+              if (here) followCamera(here);
+            }}
+            style={[st.recenter, { bottom: insets.bottom + 140 }]}
+          >
+            <Ionicons name="navigate" size={18} color={C.blue} />
+            <Text style={{ color: C.text, fontSize: 14, fontWeight: '600' }}>Re-center</Text>
+          </Pressable>
+        ) : null}
+
         <View style={[st.drivePanel, { paddingBottom: insets.bottom + 16 }]}>
           {next && !arrived ? (
             <View style={st.alertCard}>
@@ -268,6 +385,11 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
               </View>
             </View>
           ) : null}
+          {arrived ? (
+            <Pressable accessibilityRole="button" onPress={endTrip} style={st.doneBtn}>
+              <Text style={{ color: '#0B2814', fontSize: 17, fontWeight: '700' }}>Done</Text>
+            </Pressable>
+          ) : (
           <View style={{ flexDirection: 'row', gap: 10 }}>
             {hasMusic ? (
               <Pressable accessibilityRole="button" onPress={() => openUrl(settings.musicUrl)} style={st.driveBtn}>
@@ -284,6 +406,7 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
               <Text style={[st.driveBtnText, { color: '#FF8A80' }]}>End trip</Text>
             </Pressable>
           </View>
+          )}
         </View>
       </View>
     );
@@ -436,4 +559,31 @@ const st = StyleSheet.create({
   alertCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 16, backgroundColor: '#33240F' },
   driveBtn: { flex: 1, height: 64, borderRadius: 16, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', gap: 4 },
   driveBtnText: { color: C.text, fontSize: 13, fontWeight: '600' },
+  doneBtn: { height: 56, borderRadius: 16, backgroundColor: '#5FD47E', alignItems: 'center', justifyContent: 'center' },
+  recenter: {
+    position: 'absolute',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 44,
+    paddingHorizontal: 16,
+    borderRadius: 22,
+    backgroundColor: C.bg,
+  },
 });
+
+/** The part of the route still ahead of you: from the route point nearest you to the end. */
+function remainingRoute(coords: LatLng[], here: LatLng | null): LatLng[] {
+  if (!here || coords.length < 2) return coords;
+  let best = 0;
+  let bestD = Infinity;
+  for (let i = 0; i < coords.length; i++) {
+    const d = (coords[i].latitude - here.latitude) ** 2 + (coords[i].longitude - here.longitude) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  return [here, ...coords.slice(best + 1)];
+}
