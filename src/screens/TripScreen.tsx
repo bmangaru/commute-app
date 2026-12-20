@@ -4,11 +4,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { DriveRoute, getDriveRoute, getWeather, Weather } from '../../modules/commute-route';
+import { DriveRoute, getDriveRoute, getWeather, isMusicAvailable, Weather } from '../../modules/commute-route';
 import { arrivalTime, ensureCoords, navAppName, navigationUrl, openUrl, sendCheckIn, trafficLevel } from '../actions';
 import { ALERT_STYLE, alertsOnRoute, getNearbyAlerts, RoadAlert, sortByDistance } from '../alerts';
+import NowPlaying from '../components/NowPlaying';
 import { Divider, SectionLabel, s as ui } from '../components/ui';
 import { coordsOf, formatDuration, getHere, milesBetween } from '../geo';
+import { useMusic } from '../music';
 import { useSettings } from '../storage';
 import { C } from '../theme';
 import type { LatLng, NavChoice, Place, TripPrefs } from '../types';
@@ -36,6 +38,7 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
   const [weather, setWeather] = useState<Weather | null>(null);
   const [alerts, setAlerts] = useState<RoadAlert[]>([]);
   const [textStatus, setTextStatus] = useState<TextStatus>('none');
+  const music = useMusic(phase === 'driving' && settings.musicSource === 'library' && isMusicAvailable);
   const [arrived, setArrived] = useState(false);
   // Where you've actually driven (drawn gray) and whether the map follows you.
   const [trail, setTrail] = useState<LatLng[]>([]);
@@ -216,7 +219,9 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
     }
   } else textNote = `"${place.message}"`;
 
-  const hasMusic = !!settings.musicUrl.trim();
+  // Music: your library playlist plays right here; a link opens another app.
+  const musicLib = settings.musicSource === 'library' && isMusicAvailable;
+  const hasMusic = musicLib || !!settings.musicUrl.trim();
   const traffic = route ? trafficLevel(route.seconds, route.typicalSeconds) : null;
   const routeAlerts = sortByDistance(alertsOnRoute(alerts, route?.coordinates ?? []), here);
   const hazard = weather ? getHazards(weather)[0] : undefined;
@@ -240,8 +245,12 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
       followCamera(here);
     }
 
-    const music = prefs.music && hasMusic;
-    if (music) {
+    const wantMusic = prefs.music && hasMusic;
+    if (wantMusic && musicLib) {
+      // Plays inside Commute, so directions can open right away and the music keeps going.
+      await music.play(settings.playlistName);
+      if (prefs.nav !== 'none') await openUrl(navigationUrl(place, prefs.nav));
+    } else if (wantMusic) {
       await openUrl(settings.musicUrl);
       if (prefs.nav !== 'none') {
         pendingNav.current = prefs.nav;
@@ -253,9 +262,10 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
   };
 
   const startHint = (() => {
-    const music = prefs.music && hasMusic;
-    if (music && prefs.nav !== 'none') return `Opens your music, then ${navAppName(prefs.nav)} when you come back`;
-    if (music) return 'Opens your music, then shows the map here';
+    const wantMusic = prefs.music && hasMusic;
+    if (wantMusic && musicLib) return prefs.nav !== 'none' ? `Starts "${settings.playlistName}" and opens ${navAppName(prefs.nav)}` : `Starts "${settings.playlistName}" and shows the map here`;
+    if (wantMusic && prefs.nav !== 'none') return `Opens your music, then ${navAppName(prefs.nav)} when you come back`;
+    if (wantMusic) return 'Opens your music, then shows the map here';
     if (prefs.nav !== 'none') return `Opens ${navAppName(prefs.nav)}`;
     return 'Shows your route here with live drive time';
   })();
@@ -385,13 +395,16 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
               </View>
             </View>
           ) : null}
+          {musicLib && (music.state?.title || prefs.music) && !arrived ? (
+            <NowPlaying state={music.state} playlist={settings.playlistName} onControl={music.control} onStart={() => music.play(settings.playlistName)} />
+          ) : null}
           {arrived ? (
             <Pressable accessibilityRole="button" onPress={endTrip} style={st.doneBtn}>
               <Text style={{ color: '#0B2814', fontSize: 17, fontWeight: '700' }}>Done</Text>
             </Pressable>
           ) : (
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            {hasMusic ? (
+            {hasMusic && !musicLib ? (
               <Pressable accessibilityRole="button" onPress={() => openUrl(settings.musicUrl)} style={st.driveBtn}>
                 <Ionicons name="musical-notes" size={22} color={C.purple} />
                 <Text style={st.driveBtnText}>Music</Text>
@@ -478,7 +491,9 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
               <Ionicons name="musical-notes-outline" size={22} color={C.purple} />
               <View style={{ flex: 1 }}>
                 <Text style={[ui.rowText, !hasMusic && { color: C.sub }]}>Play music</Text>
-                <Text style={ui.rowSub}>{hasMusic ? 'Opens your playlist' : 'Add a playlist link in Setup'}</Text>
+                <Text style={ui.rowSub}>
+                  {musicLib ? `"${settings.playlistName}" · picks up where you left off` : hasMusic ? 'Opens your playlist link' : 'Set up music in Setup'}
+                </Text>
               </View>
               <Switch
                 value={prefs.music && hasMusic}

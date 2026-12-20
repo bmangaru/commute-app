@@ -2,7 +2,7 @@
   "expo": {
     "name": "Commute",
     "slug": "commute",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -12,7 +12,8 @@
       "supportsTablet": false,
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Commute uses your location to show drive times and to check if you're leaving home or school before texting your family.",
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSAppleMusicUsageDescription": "Commute plays your music playlist while you drive."
       },
       "entitlements": {
         "com.apple.developer.weatherkit": true

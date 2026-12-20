@@ -129,6 +129,22 @@ export default function SetupScreen({ onBack, onEditPlace }: { onBack: () => voi
             Sample alerts are made up, for testing the map. 511NY shows up here once it's approved.
           </Text>
 
+          <SectionLabel>Music</SectionLabel>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Chip label="My iPhone's music" selected={settings.musicSource === 'library'} onPress={() => update((s) => ({ ...s, musicSource: 'library' }))} />
+            <Chip label="A link (Spotify…)" selected={settings.musicSource === 'link'} onPress={() => update((s) => ({ ...s, musicSource: 'link' }))} />
+          </View>
+          {settings.musicSource === 'library' ? (
+            <Field
+              label="Playlist name"
+              value={settings.playlistName}
+              onChangeText={(v) => update((s) => ({ ...s, playlistName: v }))}
+              placeholder="lofi"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+          ) : null}
+
           <SectionLabel>Links</SectionLabel>
           <View style={{ gap: 12 }}>
             <Field

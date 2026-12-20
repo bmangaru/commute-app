@@ -1,5 +1,7 @@
 import ExpoModulesCore
 import MapKit
+import MediaPlayer
+import UIKit
 import WeatherKit
 
 /// Apple-only data for Commute:
@@ -7,9 +9,69 @@ import WeatherKit
 ///   traffic (for "+N min"), and the route line
 /// - searchPlaces: Apple Maps place search ("stop & shop") near you
 /// - getWeather: Apple Weather now, the next 12 hours and the next 3 days
+/// - music*: plays a playlist from the iPhone's own music library with a no-repeat shuffle
 public class CommuteRouteModule: Module {
+  // Music state
+  private var musicPlaylist: String?
+  private var musicOrder: [String] = []
+  private var musicPositions: [String: Int] = [:]
+  private var musicObservers: [NSObjectProtocol] = []
+
   public func definition() -> ModuleDefinition {
     Name("CommuteRoute")
+
+    Events("onMusicChange")
+
+    OnStartObserving {
+      DispatchQueue.main.async { self.startMusicObserving() }
+    }
+
+    OnStopObserving {
+      DispatchQueue.main.async { self.stopMusicObserving() }
+    }
+
+    // ---------------- Music ----------------
+
+    AsyncFunction("musicAuthorize") { () async -> String in
+      let status: MPMediaLibraryAuthorizationStatus = await withCheckedContinuation { cont in
+        MPMediaLibrary.requestAuthorization { cont.resume(returning: $0) }
+      }
+      switch status {
+      case .authorized: return "authorized"
+      case .denied: return "denied"
+      case .restricted: return "restricted"
+      default: return "notDetermined"
+      }
+    }
+
+    Function("musicPlaylists") { () -> [String] in
+      guard MPMediaLibrary.authorizationStatus() == .authorized else { return [] }
+      let lists = (MPMediaQuery.playlists().collections as? [MPMediaPlaylist]) ?? []
+      return lists.compactMap { $0.name }.filter { !$0.isEmpty }
+    }
+
+    /// Plays the playlist, continuing the saved shuffle order. restart = start a fresh shuffle.
+    AsyncFunction("musicPlay") { (playlist: String, restart: Bool) throws -> [String: Any] in
+      try self.play(playlist: playlist, restart: restart)
+      return self.musicState(includeArtwork: true)
+    }.runOnQueue(.main)
+
+    AsyncFunction("musicControl") { (action: String) -> [String: Any] in
+      let player = MPMusicPlayerController.systemMusicPlayer
+      switch action {
+      case "pause": player.pause()
+      case "resume": player.play()
+      case "next": player.skipToNextItem()
+      case "previous":
+        if player.currentPlaybackTime > 5 { player.skipToBeginning() } else { player.skipToPreviousItem() }
+      default: break
+      }
+      return self.musicState(includeArtwork: false)
+    }.runOnQueue(.main)
+
+    AsyncFunction("musicState") { (includeArtwork: Bool) -> [String: Any] in
+      return self.musicState(includeArtwork: includeArtwork)
+    }.runOnQueue(.main)
 
     AsyncFunction("getDriveRoute") { (fromLat: Double, fromLng: Double, toLat: Double, toLng: Double) async throws -> [String: Any] in
       let from = CLLocationCoordinate2D(latitude: fromLat, longitude: fromLng)
@@ -119,6 +181,116 @@ public class CommuteRouteModule: Module {
       }
       return result
     }
+  }
+
+  // ---------------- Music helpers ----------------
+
+  private func orderKey(_ playlist: String) -> String { "commute.music.\(playlist.lowercased()).order" }
+  private func indexKey(_ playlist: String) -> String { "commute.music.\(playlist.lowercased()).index" }
+
+  private func play(playlist: String, restart: Bool) throws {
+    guard MPMediaLibrary.authorizationStatus() == .authorized else {
+      throw NSError(domain: "CommuteRoute", code: 10, userInfo: [NSLocalizedDescriptionKey: "Music access is off. Turn it on in Settings › Commute."])
+    }
+    let lists = (MPMediaQuery.playlists().collections as? [MPMediaPlaylist]) ?? []
+    guard let match = lists.first(where: { ($0.name ?? "").caseInsensitiveCompare(playlist) == .orderedSame }) else {
+      throw NSError(domain: "CommuteRoute", code: 11, userInfo: [NSLocalizedDescriptionKey: "No playlist named \"\(playlist)\" in your Music library."])
+    }
+    // Only songs stored on the phone.
+    let items = match.items.filter { !$0.isCloudItem }
+    guard !items.isEmpty else {
+      throw NSError(domain: "CommuteRoute", code: 12, userInfo: [NSLocalizedDescriptionKey: "\"\(playlist)\" has no downloaded songs."])
+    }
+    var byId: [String: MPMediaItem] = [:]
+    for item in items { byId[String(item.persistentID)] = item }
+    let ids = Set(byId.keys)
+
+    let defaults = UserDefaults.standard
+    var order = defaults.stringArray(forKey: orderKey(playlist)) ?? []
+    var index = defaults.integer(forKey: indexKey(playlist))
+
+    if restart || order.isEmpty {
+      order = Array(ids).shuffled()
+      index = 0
+    } else {
+      // Keep your place: drop deleted songs, slip new songs into the part you haven't heard yet.
+      let played = order.prefix(index).filter { ids.contains($0) }
+      var rest = order.dropFirst(index).filter { ids.contains($0) }
+      for id in ids.subtracting(order) { rest.insert(id, at: Int.random(in: 0...rest.count)) }
+      order = Array(played) + rest
+      index = played.count
+      if index >= order.count {
+        // Heard them all: start a new round.
+        order = Array(ids).shuffled()
+        index = 0
+      }
+    }
+    defaults.set(order, forKey: orderKey(playlist))
+    defaults.set(index, forKey: indexKey(playlist))
+
+    musicPlaylist = playlist
+    musicOrder = order
+    musicPositions = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
+
+    let player = MPMusicPlayerController.systemMusicPlayer
+    player.shuffleMode = .off
+    player.repeatMode = .none
+    player.setQueue(with: MPMediaItemCollection(items: order[index...].compactMap { byId[$0] }))
+    player.play()
+  }
+
+  /// Remembers which song you're on, so the next trip picks up there.
+  private func noteNowPlaying() {
+    guard let playlist = musicPlaylist,
+          let id = MPMusicPlayerController.systemMusicPlayer.nowPlayingItem.map({ String($0.persistentID) }),
+          let pos = musicPositions[id] else { return }
+    UserDefaults.standard.set(pos, forKey: indexKey(playlist))
+  }
+
+  private func musicState(includeArtwork: Bool) -> [String: Any] {
+    let player = MPMusicPlayerController.systemMusicPlayer
+    var state: [String: Any] = ["isPlaying": player.playbackState == .playing]
+    let position = player.currentPlaybackTime
+    state["position"] = position.isFinite ? position : 0
+    if let item = player.nowPlayingItem {
+      state["title"] = item.title ?? "Unknown song"
+      state["artist"] = item.artist ?? ""
+      state["duration"] = item.playbackDuration
+      let id = String(item.persistentID)
+      if let pos = musicPositions[id] {
+        state["index"] = pos + 1
+        state["total"] = musicOrder.count
+      }
+      if includeArtwork,
+         let image = item.artwork?.image(at: CGSize(width: 240, height: 240)),
+         let data = image.jpegData(compressionQuality: 0.75) {
+        state["artwork"] = "data:image/jpeg;base64," + data.base64EncodedString()
+      }
+    }
+    if let playlist = musicPlaylist { state["playlist"] = playlist }
+    return state
+  }
+
+  private func startMusicObserving() {
+    guard musicObservers.isEmpty else { return }
+    let player = MPMusicPlayerController.systemMusicPlayer
+    player.beginGeneratingPlaybackNotifications()
+    let center = NotificationCenter.default
+    musicObservers.append(center.addObserver(forName: .MPMusicPlayerControllerNowPlayingItemDidChange, object: player, queue: .main) { [weak self] _ in
+      guard let self = self else { return }
+      self.noteNowPlaying()
+      self.sendEvent("onMusicChange", self.musicState(includeArtwork: true))
+    })
+    musicObservers.append(center.addObserver(forName: .MPMusicPlayerControllerPlaybackStateDidChange, object: player, queue: .main) { [weak self] _ in
+      guard let self = self else { return }
+      self.sendEvent("onMusicChange", self.musicState(includeArtwork: false))
+    })
+  }
+
+  private func stopMusicObserving() {
+    musicObservers.forEach { NotificationCenter.default.removeObserver($0) }
+    musicObservers.removeAll()
+    MPMusicPlayerController.systemMusicPlayer.endGeneratingPlaybackNotifications()
   }
 
   private static func route(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D, departing: Date) async throws -> MKRoute {

@@ -10,7 +10,7 @@ Pod::Spec.new do |s|
   s.static_framework = true
 
   s.dependency 'ExpoModulesCore'
-  s.frameworks = 'MapKit', 'CoreLocation'
+  s.frameworks = 'MapKit', 'CoreLocation', 'MediaPlayer', 'UIKit'
   s.weak_frameworks = 'WeatherKit'
 
   s.pod_target_xcconfig = {

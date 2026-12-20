@@ -37,13 +37,15 @@ export const DEFAULTS: Settings = {
   radiusMiles: 1,
   tripDefaults: { text: true, music: false, nav: 'none' },
   musicUrl: '',
+  musicSource: 'library',
+  playlistName: 'lofi',
   groupUrl: 'https://www.facebook.com/groups/191301634217009',
   navApp: 'waze',
   vehicles: [],
   fillUps: [],
   activeVehicleId: null,
   milesSinceFill: {},
-  newsFilter: 'all',
+  newsFilter: 'roads',
 };
 
 type Ctx = {

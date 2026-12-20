@@ -50,6 +50,9 @@ export interface Settings {
   /** Choices for searched places and saved places you haven't driven to yet. */
   tripDefaults: TripPrefs;
   musicUrl: string;
+  /** 'library' = play a playlist from this iPhone inside Commute; 'link' = open musicUrl. */
+  musicSource: MusicSource;
+  playlistName: string;
   groupUrl: string;
   navApp: NavApp;
   /** Fuel tab */
@@ -62,7 +65,7 @@ export interface Settings {
   newsFilter: NewsFilter;
 }
 
-export type NewsFilter = 'all' | 'roads' | 'weather';
+export type NewsFilter = 'roads' | 'weather';
 
 export interface Vehicle {
   id: string;
@@ -80,3 +83,5 @@ export interface FillUp {
   miles: number;
   gallons: number;
 }
+
+export type MusicSource = 'library' | 'link';
