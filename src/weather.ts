@@ -95,3 +95,29 @@ export function iconFor(condition: string, precip: Precip, isDaylight = true): s
   if (c.includes('clear') || c.includes('sunny')) return isDaylight ? 'sunny' : 'moon';
   return 'cloudy';
 }
+
+/**
+ * One or two sentences like the top of the hourly card in Apple's Weather app,
+ * e.g. "Rain until 2 AM. Icy roads possible after 6 AM; go easy on the brakes."
+ * null when nothing notable is coming, so the card shows no summary.
+ */
+export function weatherSummary(w: Weather): string | null {
+  const hazards = [...getHazards(w)].sort((a, b) => a.start - b.start);
+  if (!hazards.length) return null;
+  const soon = Date.now() + HOUR / 2;
+  const parts = hazards.slice(0, 2).map((h) => {
+    const word = HAZARD_INFO[h.kind].word;
+    const lastHour = w.hourly.length ? w.hourly[w.hourly.length - 1].time + HOUR : 0;
+    const open = h.end >= lastHour; // still going at the end of the forecast
+    let when: string;
+    if (h.start <= soon) when = open ? `${word} for the next several hours` : `${word} until ${hourLabel(h.end)}`;
+    else if (open) when = `${word} expected after ${hourLabel(h.start)}`;
+    else if (h.end - h.start <= HOUR) when = `${word} expected around ${hourLabel(h.start)}`;
+    else when = `${word} expected from ${hourLabel(h.start)} to ${hourLabel(h.end)}`;
+    if (h.kind === 'ice') when = when.replace(/^Ice/, 'Icy roads possible').replace('Icy roads possible expected', 'Icy roads possible');
+    return when;
+  });
+  const worst = hazards.find((h) => h.kind === 'ice') ?? hazards.find((h) => h.kind === 'snow') ?? hazards.find((h) => h.kind === 'hail');
+  const tip = worst ? ` ${HAZARD_INFO[worst.kind].tip}` : '';
+  return `${parts.join('. ')}.${tip}`;
+}

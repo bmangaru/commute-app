@@ -20,7 +20,7 @@ export default function VehicleEditor({ vehicleId, onClose }: { vehicleId: strin
     }
     const tankGallons = parseFloat(tank) > 0 ? parseFloat(tank) : null;
     if (!gaugeWorks && !tankGallons) {
-      Alert.alert('Add the tank size', 'Commute needs it to estimate how much gas is left. Check the owner\'s manual or look it up online.');
+      Alert.alert('Add the tank size', 'It\'s needed to show how much gas is left.');
       return;
     }
     const v: Vehicle = { id: existing?.id ?? newId(), name: name.trim(), gaugeWorks, tankGallons };
@@ -59,14 +59,14 @@ export default function VehicleEditor({ vehicleId, onClose }: { vehicleId: strin
             <Text style={{ color: C.text, fontSize: 24, fontWeight: '700' }}>{existing ? 'Edit vehicle' : 'New vehicle'}</Text>
           </View>
 
-          <Field label="Name" value={name} onChangeText={setName} placeholder="2002 Nissan Maxima" />
+          <Field label="Name" value={name} onChangeText={setName} placeholder="My car" />
 
           <View style={[ui.card, ui.row]}>
             <View style={{ flex: 1 }}>
-              <Text style={ui.rowText}>Gas gauge works</Text>
-              <Text style={ui.rowSub}>Turn off if it's broken, and Commute will estimate how much gas is left</Text>
+              <Text style={ui.rowText}>Show gas left</Text>
+              <Text style={ui.rowSub}>Estimates gas and range from your miles and MPG</Text>
             </View>
-            <Switch value={gaugeWorks} onValueChange={setGaugeWorks} trackColor={{ true: C.green, false: C.line }} />
+            <Switch value={!gaugeWorks} onValueChange={(on) => setGaugeWorks(!on)} trackColor={{ true: C.green, false: C.line }} />
           </View>
 
           {!gaugeWorks ? (

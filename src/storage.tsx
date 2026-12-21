@@ -14,8 +14,6 @@ export const DEFAULTS: Settings = {
       latitude: null,
       longitude: null,
       icon: 'school',
-      message: 'I am going to school',
-      onlyIfNearId: 'home',
     },
     {
       id: 'home',
@@ -24,12 +22,11 @@ export const DEFAULTS: Settings = {
       latitude: null,
       longitude: null,
       icon: 'home',
-      message: 'I am leaving school',
-      onlyIfNearId: 'school',
     },
   ],
   recents: [],
   alertsSource: 'off',
+  // Filled into the To: line when you tap Text. Numbers are entered once in Setup.
   contacts: [
     { id: 'mom', name: 'Mom', phone: '' },
     { id: 'dad', name: 'Dad', phone: '' },

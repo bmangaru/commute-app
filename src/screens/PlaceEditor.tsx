@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Chip, Field, IconButton, PlaceBadge, SectionLabel, s as ui } from '../components/ui';
+import { Button, Chip, Field, IconButton, PlaceBadge, SectionLabel } from '../components/ui';
 import { searchPlaces } from '../../modules/commute-route';
 import { geocode, getHere } from '../geo';
 import { newId, useSettings } from '../storage';
@@ -20,12 +20,9 @@ export default function PlaceEditor({ placeId, onClose }: { placeId: string | nu
       latitude: null,
       longitude: null,
       icon: 'cart',
-      message: '',
-      onlyIfNearId: null,
     },
   );
   const [saving, setSaving] = useState(false);
-  const others = settings.places.filter((p) => p.id !== draft.id);
   const edit = (patch: Partial<Place>) => setDraft((d) => ({ ...d, ...patch }));
 
   const save = async () => {
@@ -66,9 +63,7 @@ export default function PlaceEditor({ placeId, onClose }: { placeId: string | nu
         onPress: () => {
           update((s) => ({
             ...s,
-            places: s.places
-              .filter((p) => p.id !== draft.id)
-              .map((p) => (p.onlyIfNearId === draft.id ? { ...p, onlyIfNearId: null } : p)),
+            places: s.places.filter((p) => p.id !== draft.id),
           }));
           onClose();
         },
@@ -101,23 +96,6 @@ export default function PlaceEditor({ placeId, onClose }: { placeId: string | nu
               <Chip key={k} label={ICONS[k].label} selected={draft.icon === k} onPress={() => edit({ icon: k })} />
             ))}
           </View>
-
-          <Field
-            label="Check-in text (leave empty for none)"
-            value={draft.message}
-            onChangeText={(v) => edit({ message: v })}
-            placeholder="I am going to the store"
-            multiline
-          />
-
-          <SectionLabel>Only send it when I'm leaving from</SectionLabel>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            <Chip label="Anywhere" selected={draft.onlyIfNearId == null} onPress={() => edit({ onlyIfNearId: null })} />
-            {others.map((p) => (
-              <Chip key={p.id} label={p.name} selected={draft.onlyIfNearId === p.id} onPress={() => edit({ onlyIfNearId: p.id })} />
-            ))}
-          </View>
-          <Text style={ui.rowSub}>Within {settings.radiusMiles} mi, like the Shortcut's "distance is less than 1 mi" check.</Text>
 
           {saving ? <ActivityIndicator color={C.blue} /> : <Button label="Save" onPress={save} />}
           {existing && settings.places.length > 1 ? <Button label="Delete place" kind="danger" onPress={remove} /> : null}

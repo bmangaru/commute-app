@@ -12,10 +12,9 @@ export interface Place {
   latitude: number | null;
   longitude: number | null;
   icon: PlaceIcon;
-  /** Text sent to your contacts when you start a trip here. Empty = no text. */
-  message: string;
-  /** Only send the text if you're starting near this place (e.g. "I am going to school" only from Home). null = always. */
-  onlyIfNearId: string | null;
+  /** Old check-in fields from before round 13 (texts are now chosen on the trip screen). Unused. */
+  message?: string;
+  onlyIfNearId?: string | null;
   /** What you picked on the trip summary last time, so next time is one tap. */
   prefs?: TripPrefs;
 }

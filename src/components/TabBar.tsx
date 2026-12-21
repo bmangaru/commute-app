@@ -7,7 +7,7 @@ import { C } from '../theme';
 export type Tab = 'news' | 'drive' | 'music' | 'fuel';
 
 const TABS: { key: Tab; label: string; icon: string; iconOn: string }[] = [
-  { key: 'news', label: 'News', icon: 'newspaper-outline', iconOn: 'newspaper' },
+  { key: 'news', label: 'Conditions', icon: 'partly-sunny-outline', iconOn: 'partly-sunny' },
   { key: 'drive', label: 'Drive', icon: 'map-outline', iconOn: 'map' },
   { key: 'music', label: 'Music', icon: 'musical-notes-outline', iconOn: 'musical-notes' },
   { key: 'fuel', label: 'Fuel', icon: 'speedometer-outline', iconOn: 'speedometer' },

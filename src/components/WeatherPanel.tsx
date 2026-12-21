@@ -3,8 +3,8 @@ import React from 'react';
 import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { Weather } from '../../modules/commute-route';
 import { C } from '../theme';
-import { getHazards, HAZARD_INFO, hazardWhen, hourLabel, iconFor, prettyCondition } from '../weather';
-import { Card, Divider, SectionLabel, s as ui } from './ui';
+import { hourLabel, iconFor, prettyCondition, weatherSummary } from '../weather';
+import { Card, Divider, s as ui } from './ui';
 
 function dayLabel(t: number, i: number) {
   if (i === 0) return 'Today';
@@ -12,12 +12,22 @@ function dayLabel(t: number, i: number) {
   return new Date(t).toLocaleDateString('en-US', { weekday: 'long' });
 }
 
+/** Small caps label inside a card, like "NEXT 12 HOURS" in Apple's Weather app. */
+function CardLabel({ icon, children }: { icon: string; children: string }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, paddingBottom: 10 }}>
+      <Ionicons name={icon as any} size={13} color={C.sub} />
+      <Text style={{ color: C.sub, fontSize: 12, fontWeight: '700', letterSpacing: 1 }}>{children.toUpperCase()}</Text>
+    </View>
+  );
+}
+
 /**
- * Current conditions, rain/snow/ice heads-up, next 12 hours and next 3 days.
+ * Current conditions, next 12 hours (with a summary when something's coming) and next 3 days.
  * Used on the Weather screen and at the top of News > Weather.
  */
 export default function WeatherPanel({ w, showAlerts = true }: { w: Weather; showAlerts?: boolean }) {
-  const hazards = getHazards(w);
+  const summary = weatherSummary(w);
   const today = w.daily[0];
   return (
     <View style={{ gap: 16 }}>
@@ -35,48 +45,32 @@ export default function WeatherPanel({ w, showAlerts = true }: { w: Weather; sho
         </View>
       </View>
 
-      {/* Heads up: official alerts + rain/snow/ice/hail coming */}
-      {showAlerts && w.alerts.map((a, i) => (
-        <View key={`a${i}`} style={[st.heads, { backgroundColor: '#3A1D1D', borderColor: '#6B2C2C' }]}>
-          <Ionicons name="warning" size={22} color="#FF8A80" />
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={{ color: '#FFD3CF', fontSize: 15, fontWeight: '600' }}>{a}</Text>
-            <Text style={{ color: '#E0A9A3', fontSize: 13 }}>National Weather Service</Text>
-          </View>
-        </View>
-      ))}
-      {hazards.length ? (
-        hazards.map((h, i) => {
-          const info = HAZARD_INFO[h.kind];
-          return (
-            <View key={`h${i}`} style={st.heads}>
-              <Ionicons name={info.icon as any} size={22} color={info.color} />
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={{ color: '#DDF2FF', fontSize: 15, fontWeight: '600' }}>
-                  {info.title} · {hazardWhen(h)}
-                </Text>
-                <Text style={{ color: '#A9CDE6', fontSize: 13 }}>
-                  {Math.round(h.chance * 100)}% chance. {info.tip}
-                </Text>
-              </View>
+      {/* Official alerts (Weather screen only; News shows NWS warnings at the top instead) */}
+      {showAlerts &&
+        w.alerts.map((a, i) => (
+          <View key={`a${i}`} style={st.alert}>
+            <Ionicons name="warning" size={22} color="#FF8A80" />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ color: '#FFD3CF', fontSize: 15, fontWeight: '600' }}>{a}</Text>
+              <Text style={{ color: '#E0A9A3', fontSize: 13 }}>National Weather Service</Text>
             </View>
-          );
-        })
-      ) : w.alerts.length === 0 ? (
-        <View style={[st.heads, { backgroundColor: '#14261B', borderColor: '#1F4D30' }]}>
-          <Ionicons name="checkmark-circle" size={22} color="#5FD47E" />
-          <Text style={{ color: '#CFF5DA', fontSize: 15, fontWeight: '600', flex: 1 }}>No rain, snow or ice in the next 12 hours</Text>
-        </View>
-      ) : null}
+          </View>
+        ))}
 
-      {/* Next 12 hours */}
-      <SectionLabel>Next 12 hours</SectionLabel>
+      {/* Next 12 hours, with a summary on top only when rain, snow or ice is coming (like Apple's Weather app) */}
       <Card style={{ paddingVertical: 14 }}>
+        {summary ? (
+          <>
+            <Text style={st.summary}>{summary}</Text>
+            <View style={st.rule} />
+          </>
+        ) : null}
+        <CardLabel icon="time-outline">Next 12 hours</CardLabel>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 12, gap: 4 }}>
           {w.hourly.map((h, i) => (
             <View key={h.time} style={st.hour}>
               <Text style={{ color: C.sub, fontSize: 12, fontWeight: '600' }}>{i === 0 ? 'Now' : hourLabel(h.time)}</Text>
-              <Ionicons name={iconFor(h.condition, h.precip, h.isDaylight) as any} size={24} color={h.precip !== 'none' && h.chance >= 0.3 ? '#7FD3FF' : C.faint} />
+              <Ionicons name={iconFor(h.condition, h.chance >= 0.2 ? h.precip : 'none', h.isDaylight) as any} size={24} color={h.precip !== 'none' && h.chance >= 0.3 ? '#7FD3FF' : C.faint} />
               <Text style={{ color: h.chance >= 0.2 ? '#7FD3FF' : 'transparent', fontSize: 11, fontWeight: '700' }}>
                 {Math.round(h.chance * 100)}%
               </Text>
@@ -87,14 +81,14 @@ export default function WeatherPanel({ w, showAlerts = true }: { w: Weather; sho
       </Card>
 
       {/* Next 3 days */}
-      <SectionLabel>Next 3 days</SectionLabel>
-      <Card>
+      <Card style={{ paddingTop: 14 }}>
+        <CardLabel icon="calendar-outline">Next 3 days</CardLabel>
         {w.daily.map((d, i) => (
           <View key={d.date}>
             {i > 0 ? <Divider /> : null}
             <View style={ui.row}>
               <Text style={[ui.rowText, { width: 92 }]}>{dayLabel(d.date, i)}</Text>
-              <Ionicons name={iconFor(d.condition, d.precip) as any} size={22} color={C.faint} />
+              <Ionicons name={iconFor(d.condition, d.chance >= 0.2 ? d.precip : 'none') as any} size={22} color={C.faint} />
               <Text style={{ color: '#7FD3FF', fontSize: 12, fontWeight: '700', width: 36 }}>
                 {d.chance >= 0.2 ? `${Math.round(d.chance * 100)}%` : ''}
               </Text>
@@ -121,15 +115,17 @@ export default function WeatherPanel({ w, showAlerts = true }: { w: Weather; sho
 }
 
 const st = StyleSheet.create({
-  heads: {
+  alert: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 12,
     padding: 14,
     borderRadius: 16,
-    backgroundColor: '#13304A',
+    backgroundColor: '#3A1D1D',
     borderWidth: 1,
-    borderColor: '#1F4D73',
+    borderColor: '#6B2C2C',
   },
+  summary: { color: C.text, fontSize: 15, lineHeight: 21, paddingHorizontal: 16 },
+  rule: { height: StyleSheet.hairlineWidth, backgroundColor: C.line, marginHorizontal: 16, marginVertical: 12 },
   hour: { width: 56, alignItems: 'center', gap: 6 },
 });

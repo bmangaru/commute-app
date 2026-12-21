@@ -4,12 +4,19 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { DriveRoute, getDriveRoute, getWeather, isMusicAvailable, Weather } from '../../modules/commute-route';
-import { arrivalTime, ensureCoords, navAppName, navigationUrl, openUrl, sendCheckIn, trafficLevel } from '../actions';
+import {
+  DriveRoute,
+  getDriveRoute,
+  getWeather,
+  isMusicAvailable,
+  musicAuthorize,
+  Weather,
+} from '../../modules/commute-route';
+import { arrivalTime, arrivedText, ensureCoords, leavingText, navAppName, navigationUrl, onMyWayText, openUrl, sendCheckIn, trafficLevel } from '../actions';
 import { ALERT_STYLE, alertsOnRoute, getNearbyAlerts, RoadAlert, sortByDistance } from '../alerts';
 import NowPlaying from '../components/NowPlaying';
 import { Divider, SectionLabel, s as ui } from '../components/ui';
-import { coordsOf, formatDuration, getHere, milesBetween } from '../geo';
+import { coordsOf, formatDuration, getHere, milesBetween, nearPlace } from '../geo';
 import { useMusic } from '../music';
 import { useSettings } from '../storage';
 import { C } from '../theme';
@@ -19,6 +26,7 @@ import { getHazards, HAZARD_INFO, prettyCondition } from '../weather';
 const REFRESH_MS = 2 * 60 * 1000;
 const ARRIVED_MILES = 0.12; // about 200 m: you're in the parking lot
 const TRAIL_STEP_METERS = 10;
+const LEAVE_MILES = 0.5; // within this of where you started, the text guess is "I'm leaving …"
 
 type Phase = 'summary' | 'driving';
 type TextStatus = 'none' | 'sent' | 'cancelled' | 'failed';
@@ -38,6 +46,8 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
   const [weather, setWeather] = useState<Weather | null>(null);
   const [alerts, setAlerts] = useState<RoadAlert[]>([]);
   const [textStatus, setTextStatus] = useState<TextStatus>('none');
+  // Where you were when you tapped Start: decides which place you're leaving.
+  const [startPoint, setStartPoint] = useState<LatLng | null>(null);
   const music = useMusic(phase === 'driving' && settings.musicSource === 'library' && isMusicAvailable);
   const [arrived, setArrived] = useState(false);
   // Where you've actually driven (drawn gray) and whether the map follows you.
@@ -108,9 +118,9 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
     if (arrivedAt.current) return;
     arrivedAt.current = Date.now();
     setArrived(true);
-    recordMiles(0);
     followRef.current = false;
     setFollow(false);
+    recordMiles(0);
   };
 
   const followCamera = (p: LatLng, heading?: number | null) => {
@@ -198,26 +208,19 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
     }
   }, [route, here, dest, phase]);
 
-  // ---- Check-in text: will it send? ----
-  const origin = place.onlyIfNearId ? settings.places.find((p) => p.id === place.onlyIfNearId) : undefined;
+  // ---- Text: opens iPhone's Messages with your default people and a likely message ----
+  // Where you were when you tapped Start decides which place you're leaving.
+  const origin = nearPlace(startPoint ?? here, settings.places.filter((p) => p.id !== place.id), settings.radiusMiles);
   const originCoords = origin ? coordsOf(origin) : null;
-  const names = settings.contacts.map((c) => c.name).filter(Boolean).join(' & ') || 'family';
-  const hasMessage = !!place.message.trim();
-  const hasPhones = settings.contacts.some((c) => c.phone.trim());
-  let textAllowed = hasMessage && hasPhones;
-  let textNote = '';
-  if (!hasMessage) textNote = 'No check-in text for this place (edit it in Setup)';
-  else if (!hasPhones) textNote = 'Add phone numbers in Setup';
-  else if (origin) {
-    if (!here || !originCoords) {
-      textAllowed = false;
-      textNote = `Checking if you're at ${origin.name}…`;
-    } else {
-      const mi = milesBetween(here, originCoords);
-      textAllowed = mi <= settings.radiusMiles;
-      textNote = textAllowed ? `"${place.message}" · you're at ${origin.name}` : `Only sends from ${origin.name} (you're ${mi.toFixed(1)} mi away)`;
-    }
-  } else textNote = `"${place.message}"`;
+  const guessMessage = () => {
+    if (arrived) return arrivedText(place);
+    if (origin && originCoords && here && milesBetween(here, originCoords) <= LEAVE_MILES) return leavingText(origin);
+    return onMyWayText(place);
+  };
+  const textNow = async () => {
+    const r = await sendCheckIn(settings.contacts, guessMessage());
+    setTextStatus(r === 'sent' ? 'sent' : r === 'cancelled' ? 'cancelled' : 'failed');
+  };
 
   // Music: your library playlist plays right here; a link opens another app.
   const musicLib = settings.musicSource === 'library' && isMusicAvailable;
@@ -232,10 +235,7 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
     if (saved) update((s) => ({ ...s, places: s.places.map((p) => (p.id === saved.id ? { ...p, prefs } : p)) }));
     else update((s) => ({ ...s, tripDefaults: prefs }));
 
-    if (prefs.text && textAllowed) {
-      const r = await sendCheckIn(settings.contacts, place.message);
-      setTextStatus(r === 'sent' ? 'sent' : r === 'cancelled' ? 'cancelled' : 'failed');
-    }
+    setStartPoint(here);
     setPhase('driving');
     startMeters.current = route?.meters ?? null;
     startedAt.current = Date.now();
@@ -247,8 +247,10 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
 
     const wantMusic = prefs.music && hasMusic;
     if (wantMusic && musicLib) {
-      // Plays inside Commute, so directions can open right away and the music keeps going.
-      await music.play(settings.playlistName);
+      // Plays inside Commute, so directions can open and the music keeps going.
+      // Asks for music access the first time; play() waits until the song is really playing
+      // before Waze opens, so the switch to Waze can't cut it off.
+      if ((await musicAuthorize()) === 'authorized') await music.play(settings.playlistName);
       if (prefs.nav !== 'none') await openUrl(navigationUrl(place, prefs.nav));
     } else if (wantMusic) {
       await openUrl(settings.musicUrl);
@@ -358,7 +360,7 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
                 color={textStatus === 'sent' ? C.green : C.sub}
               />
               <Text style={{ color: C.text, fontSize: 13, fontWeight: '600' }}>
-                {textStatus === 'sent' ? `Texted ${names}` : textStatus === 'cancelled' ? 'Text not sent' : "Couldn't send text"}
+                {textStatus === 'sent' ? 'Text sent' : textStatus === 'cancelled' ? 'Text not sent' : "Couldn't send text"}
               </Text>
             </View>
           ) : null}
@@ -399,9 +401,15 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
             <NowPlaying state={music.state} playlist={settings.playlistName} onControl={music.control} onStart={() => music.play(settings.playlistName)} />
           ) : null}
           {arrived ? (
-            <Pressable accessibilityRole="button" onPress={endTrip} style={st.doneBtn}>
-              <Text style={{ color: '#0B2814', fontSize: 17, fontWeight: '700' }}>Done</Text>
-            </Pressable>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <Pressable accessibilityRole="button" onPress={textNow} style={[st.doneBtn, { flex: 1, flexDirection: 'row', gap: 8, backgroundColor: C.card }]}>
+                <Ionicons name="chatbubble" size={20} color={C.green} />
+                <Text style={{ color: C.text, fontSize: 17, fontWeight: '700' }}>Text</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={endTrip} style={[st.doneBtn, { flex: 1 }]}>
+                <Text style={{ color: '#0B2814', fontSize: 17, fontWeight: '700' }}>Done</Text>
+              </Pressable>
+            </View>
           ) : (
           <View style={{ flexDirection: 'row', gap: 10 }}>
             {hasMusic && !musicLib ? (
@@ -410,6 +418,10 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
                 <Text style={st.driveBtnText}>Music</Text>
               </Pressable>
             ) : null}
+            <Pressable accessibilityRole="button" onPress={textNow} style={st.driveBtn}>
+              <Ionicons name="chatbubble" size={22} color={C.green} />
+              <Text style={st.driveBtnText}>Text</Text>
+            </Pressable>
             <Pressable accessibilityRole="button" onPress={() => openUrl(navigationUrl(place, directionsApp))} style={st.driveBtn}>
               <Ionicons name="navigate" size={22} color={C.blue} />
               <Text style={st.driveBtnText}>{navAppName(directionsApp)}</Text>
@@ -473,20 +485,6 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
 
           <SectionLabel>When I start</SectionLabel>
           <View style={ui.card}>
-            <View style={ui.row}>
-              <Ionicons name="chatbubble-outline" size={22} color={C.green} />
-              <View style={{ flex: 1 }}>
-                <Text style={[ui.rowText, !textAllowed && { color: C.sub }]}>Text {names}</Text>
-                <Text style={ui.rowSub}>{textNote}</Text>
-              </View>
-              <Switch
-                value={prefs.text && textAllowed}
-                disabled={!textAllowed}
-                onValueChange={(v) => setPrefs((p) => ({ ...p, text: v }))}
-                trackColor={{ true: C.green, false: C.line }}
-              />
-            </View>
-            <Divider />
             <View style={ui.row}>
               <Ionicons name="musical-notes-outline" size={22} color={C.purple} />
               <View style={{ flex: 1 }}>

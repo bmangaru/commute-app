@@ -24,7 +24,7 @@ export default function FuelLogScreen({ vehicleId, onClose }: { vehicleId: strin
 
   const save = () => {
     if (!valid) {
-      Alert.alert('Enter your Trip B miles and the gallons');
+      Alert.alert('Enter the miles and gallons');
       return;
     }
     if (mpg! > 80 || mpg! < 3) {
@@ -56,7 +56,7 @@ export default function FuelLogScreen({ vehicleId, onClose }: { vehicleId: strin
 
         <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }} keyboardShouldPersistTaps="handled">
           <View style={{ gap: 6 }}>
-            <Text style={ui.fieldLabel}>Trip B miles</Text>
+            <Text style={ui.fieldLabel}>Miles since last fill-up</Text>
             <View style={st.inputRow}>
               <TextInput
                 autoFocus
@@ -72,7 +72,7 @@ export default function FuelLogScreen({ vehicleId, onClose }: { vehicleId: strin
           </View>
 
           <View style={{ gap: 6 }}>
-            <Text style={ui.fieldLabel}>Gallons to fill the tank</Text>
+            <Text style={ui.fieldLabel}>Gallons</Text>
             <View style={st.inputRow}>
               <TextInput value={gallons} onChangeText={setGallons} placeholder="0.000" placeholderTextColor="#6B7482" keyboardType="decimal-pad" style={st.input} />
               <Text style={st.unit}>gal</Text>
@@ -95,7 +95,7 @@ export default function FuelLogScreen({ vehicleId, onClose }: { vehicleId: strin
             </Text>
           </View>
 
-          <Button label="Save · then reset Trip B" onPress={save} />
+          <Button label="Save" onPress={save} />
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

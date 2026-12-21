@@ -51,9 +51,17 @@ public class CommuteRouteModule: Module {
     }
 
     /// Plays the playlist, continuing the saved shuffle order. restart = start a fresh shuffle.
-    AsyncFunction("musicPlay") { (playlist: String, restart: Bool) throws -> [String: Any] in
-      try self.play(playlist: playlist, restart: restart)
-      return self.musicState(includeArtwork: true)
+    /// Resolves once the music is actually playing (or after a few seconds of trying).
+    AsyncFunction("musicPlay") { (playlist: String, restart: Bool, promise: Promise) in
+      do {
+        try self.play(playlist: playlist, restart: restart)
+      } catch {
+        promise.reject("ERR_MUSIC", error.localizedDescription)
+        return
+      }
+      self.startPlayback {
+        promise.resolve(self.musicState(includeArtwork: true))
+      }
     }.runOnQueue(.main)
 
     AsyncFunction("musicControl") { (action: String) -> [String: Any] in
@@ -236,7 +244,36 @@ public class CommuteRouteModule: Module {
     player.shuffleMode = .off
     player.repeatMode = .none
     player.setQueue(with: MPMediaItemCollection(items: order[index...].compactMap { byId[$0] }))
-    player.play()
+  }
+
+  /// Loads the queue, then presses play until iOS reports it's playing. A play() sent right
+  /// after setQueue can be ignored, especially while another app (Waze) is opening.
+  private func startPlayback(done: @escaping () -> Void) {
+    let player = MPMusicPlayerController.systemMusicPlayer
+    var finished = false
+    let finish: () -> Void = {
+      if finished { return }
+      finished = true
+      done()
+    }
+    player.prepareToPlay { _ in
+      DispatchQueue.main.async { self.keepPlaying(player, triesLeft: 10, finish) }
+    }
+    // If loading never reports back, try anyway.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+      if !finished { self.keepPlaying(player, triesLeft: 4, finish) }
+    }
+  }
+
+  private func keepPlaying(_ player: MPMusicPlayerController, triesLeft: Int, _ finish: @escaping () -> Void) {
+    if player.playbackState != .playing { player.play() }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+      if player.playbackState == .playing || triesLeft <= 1 {
+        finish()
+      } else {
+        self.keepPlaying(player, triesLeft: triesLeft - 1, finish)
+      }
+    }
   }
 
   /// Remembers which song you're on, so the next trip picks up there.

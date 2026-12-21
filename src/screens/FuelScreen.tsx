@@ -35,10 +35,9 @@ export default function FuelScreen({ bottomInset, onSetup, onLog, onEditVehicle 
           {header}
           <Card style={{ padding: 24, alignItems: 'center', gap: 12 }}>
             <Ionicons name="car-sport-outline" size={44} color={C.sub} />
-            <Text style={{ color: C.text, fontSize: 20, fontWeight: '700' }}>Add your first vehicle</Text>
+            <Text style={{ color: C.text, fontSize: 20, fontWeight: '700' }}>Add a vehicle</Text>
             <Text style={{ color: C.sub, fontSize: 15, textAlign: 'center', lineHeight: 22 }}>
-              Log each fill-up with your Trip B miles and gallons to track MPG. If a car's gas gauge doesn't work, Commute estimates how
-              much is left.
+              Log your fill-ups to see your MPG.
             </Text>
             <Button label="Add vehicle" onPress={() => onEditVehicle(null)} style={{ alignSelf: 'stretch', marginTop: 6 }} />
           </Card>
@@ -117,14 +116,14 @@ export default function FuelScreen({ bottomInset, onSetup, onLog, onEditVehicle 
                 </View>
                 <Text style={{ color: low ? '#FF8A80' : C.sub, fontSize: 13 }}>
                   {low ? 'Fill up soon · ' : ''}
-                  {Math.round(gauge.milesSince)} mi since fill-up · {vehicle.tankGallons} gal tank · estimated
+                  {Math.round(gauge.milesSince)} mi since you filled up
                 </Text>
               </>
             ) : (
               <Text style={{ color: C.sub, fontSize: 14, lineHeight: 20 }}>
                 {vehicle.tankGallons
-                  ? 'Log your first fill-up and the estimated gas gauge starts working.'
-                  : 'Add the tank size (Edit) to get an estimated gas gauge.'}
+                  ? 'Log a fill-up to start the estimate.'
+                  : 'Add the tank size in Edit to start the estimate.'}
               </Text>
             )
           ) : (
@@ -141,7 +140,7 @@ export default function FuelScreen({ bottomInset, onSetup, onLog, onEditVehicle 
                   autoFocus
                   value={tripB}
                   onChangeText={setTripB}
-                  placeholder="Trip B miles now"
+                  placeholder="Miles since you filled up"
                   placeholderTextColor="#6B7482"
                   keyboardType="decimal-pad"
                   style={[ui.input, { flex: 1 }]}
@@ -150,7 +149,7 @@ export default function FuelScreen({ bottomInset, onSetup, onLog, onEditVehicle 
               </View>
             ) : (
               <Pressable onPress={() => setFixing(true)} hitSlop={6}>
-                <Text style={{ color: C.blue, fontSize: 14, fontWeight: '600' }}>Correct with my Trip B reading</Text>
+                <Text style={{ color: C.blue, fontSize: 14, fontWeight: '600' }}>Fix the miles</Text>
               </Pressable>
             )
           ) : null}

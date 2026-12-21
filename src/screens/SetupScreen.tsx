@@ -50,7 +50,7 @@ export default function SetupScreen({ onBack, onEditPlace }: { onBack: () => voi
             </Pressable>
           </Card>
 
-          <SectionLabel>Check-in texts go to</SectionLabel>
+          <SectionLabel>Text by default</SectionLabel>
           <Card>
             {settings.contacts.map((c, i) => (
               <View key={c.id}>
@@ -94,10 +94,10 @@ export default function SetupScreen({ onBack, onEditPlace }: { onBack: () => voi
             </Pressable>
           </Card>
           <Text style={[ui.rowSub, { marginHorizontal: 4 }]}>
-            Each place has its own message (tap a place above). The Messages sheet opens filled in — you tap Send.
+            Already in the To: line when you tap Text. To text someone else, tap + in Messages.
           </Text>
 
-          <SectionLabel>Only text if I'm within</SectionLabel>
+          <SectionLabel>I'm at a place if I'm within</SectionLabel>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             {RADII.map((r) => (
               <Chip key={r} label={`${r} mi`} selected={settings.radiusMiles === r} onPress={() => update((s) => ({ ...s, radiusMiles: r }))} />

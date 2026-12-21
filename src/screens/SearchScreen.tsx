@@ -17,8 +17,6 @@ function toPlace(f: FoundPlace): Place {
     latitude: f.latitude,
     longitude: f.longitude,
     icon: 'pin',
-    message: '',
-    onlyIfNearId: null,
   };
 }
 

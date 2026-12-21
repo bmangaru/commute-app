@@ -62,7 +62,7 @@ type NativeModule = {
   musicPlay?(playlist: string, restart: boolean): Promise<MusicState>;
   musicControl?(action: 'pause' | 'resume' | 'next' | 'previous'): Promise<MusicState>;
   musicState?(includeArtwork: boolean): Promise<MusicState>;
-  addListener?(event: 'onMusicChange', listener: (s: MusicState) => void): { remove(): void };
+  addListener?(event: string, listener: (e: any) => void): { remove(): void };
   getDriveRoute?(fromLat: number, fromLng: number, toLat: number, toLng: number): Promise<DriveRoute>;
   searchPlaces?(query: string, lat: number, lng: number): Promise<FoundPlace[]>;
   getWeather?(lat: number, lng: number): Promise<Weather>;

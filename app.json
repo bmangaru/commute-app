@@ -2,7 +2,7 @@
   "expo": {
     "name": "Commute",
     "slug": "commute",
-    "version": "1.3.0",
+    "version": "1.3.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -11,20 +11,25 @@
       "bundleIdentifier": "com.brianmangaru.commute",
       "supportsTablet": false,
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Commute uses your location to show drive times and to check if you're leaving home or school before texting your family.",
+        "NSLocationWhenInUseUsageDescription": "Commute uses your location for drive times and to tell which saved place you're leaving from.",
         "ITSAppUsesNonExemptEncryption": false,
         "NSAppleMusicUsageDescription": "Commute plays your music playlist while you drive.",
         "NSPhotoLibraryUsageDescription": "Commute doesn't use your photos. This is required by a system library the app includes."
       },
       "entitlements": {
         "com.apple.developer.weatherkit": true
+      },
+      "icon": {
+        "light": "./assets/icon.png",
+        "dark": "./assets/icon-dark.png",
+        "tinted": "./assets/icon-tinted.png"
       }
     },
     "plugins": [
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Commute uses your location to show drive times and to check if you're leaving home or school before texting your family."
+          "locationWhenInUsePermission": "Commute uses your location for drive times and to tell which saved place you're leaving from."
         }
       ]
     ],

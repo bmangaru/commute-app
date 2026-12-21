@@ -1,4 +1,6 @@
-import type { NewsFilter } from './types';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { geocode, milesBetween } from './geo';
+import type { LatLng, NewsFilter } from './types';
 
 export interface Story {
   id: string;
@@ -205,7 +207,11 @@ export interface Advisory {
   link: string;
   date: number;
   county: string | null;
+  /** "Mount Kisco" from "...in Village of Mount Kisco, Westchester County". */
+  town: string | null;
   dutchess: boolean;
+  /** Filled in by locateAdvisories. */
+  where?: LatLng | null;
 }
 
 const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
@@ -244,15 +250,24 @@ export function parseAdvisories(html: string): Advisory[] {
     const title = m[3].trim();
     const link = m[2].startsWith('http') ? m[2] : `https://dot.ny.gov${m[2].startsWith('/') ? '' : '/'}${m[2]}`;
     const county = title.match(/([A-Z][a-z]+)\s+Count(?:y|ies)/)?.[1] ?? null;
-    out.push({ id: link, title, link, date: advisoryDate(m[4], m[5], m[6]), county, dutchess: DUTCHESS.test(title) });
+    const town = title.match(/\b(?:Town|Village|City|Hamlet)s?\s+of\s+([A-Z][A-Za-z.'-]*(?:\s+[A-Z][A-Za-z.'-]*)*)/)?.[1]?.replace(/\s+(?:and|in)$/, '') ?? null;
+    out.push({ id: link, title, link, date: advisoryDate(m[4], m[5], m[6]), county, town, dutchess: DUTCHESS.test(title) });
   }
   return out;
 }
 
-/** Hudson Valley (Region 8) advisories from the first few pages, Dutchess first, newest first. */
+/**
+ * Planned closures are posted days or weeks ahead and stay relevant while the work goes on,
+ * so they get a longer window than news stories.
+ */
+export const ADVISORY_MAX_DAYS = 30;
+const ADVISORY_MAX_MS = ADVISORY_MAX_DAYS * 24 * 3600 * 1000;
+
+/** Hudson Valley (Region 8) advisories from the last 30 days, newest first. */
 export async function getNysdotAdvisories(): Promise<Advisory[] | null> {
+  // 10 per page, all of New York. Five pages covers about a month.
   const pages = await Promise.all(
-    [0, 1, 2].map(async (page) => {
+    [0, 1, 2, 3, 4].map(async (page) => {
       try {
         const res = await fetchWithTimeout(`${NYSDOT_REGION8_URL}${page ? `?page=${page}` : ''}`, { headers: { Accept: 'text/html' } });
         if (!res.ok) return null;
@@ -266,8 +281,67 @@ export async function getNysdotAdvisories(): Promise<Advisory[] | null> {
   const seen = new Set<string>();
   return pages
     .flatMap((p) => p ?? [])
-    .filter((a) => isRecent(a.date) && !seen.has(a.id) && seen.add(a.id))
-    .sort((a, b) => Number(b.dutchess) - Number(a.dutchess) || b.date - a.date);
+    .filter((a) => Date.now() - a.date <= ADVISORY_MAX_MS && !seen.has(a.id) && seen.add(a.id))
+    .sort((a, b) => b.date - a.date);
+}
+
+/** Middle of each Hudson Valley county: used when a closure doesn't name a town. */
+const COUNTY_CENTERS: Record<string, LatLng> = {
+  dutchess: { latitude: 41.76, longitude: -73.74 },
+  westchester: { latitude: 41.12, longitude: -73.79 },
+  putnam: { latitude: 41.43, longitude: -73.75 },
+  orange: { latitude: 41.4, longitude: -74.31 },
+  rockland: { latitude: 41.15, longitude: -74.02 },
+  ulster: { latitude: 41.89, longitude: -74.26 },
+  columbia: { latitude: 42.25, longitude: -73.63 },
+};
+
+const PLACE_CACHE_KEY = 'commute.advisoryPlaces.v1';
+let placeCache: Record<string, LatLng | null> | null = null;
+
+/** Finds roughly where each closure is: its town if Apple can find it, else its county. */
+export async function locateAdvisories(list: Advisory[]): Promise<Advisory[]> {
+  if (!placeCache) {
+    try {
+      placeCache = JSON.parse((await AsyncStorage.getItem(PLACE_CACHE_KEY)) ?? '{}');
+    } catch {
+      placeCache = {};
+    }
+  }
+  const cache = placeCache!;
+  let changed = false;
+  const out: Advisory[] = [];
+  for (const a of list) {
+    const countyCenter = a.county ? COUNTY_CENTERS[a.county.toLowerCase()] ?? null : null;
+    let where: LatLng | null = countyCenter;
+    if (a.town) {
+      const key = `${a.town}|${a.county ?? ''}`.toLowerCase();
+      if (!(key in cache)) {
+        cache[key] = await geocode(`${a.town}${a.county ? `, ${a.county} County` : ''}, NY`);
+        changed = true;
+      }
+      const found = cache[key];
+      // Ignore a match that's nowhere near the county it should be in.
+      if (found && (!countyCenter || milesBetween(found, countyCenter) < 40)) where = found;
+    }
+    out.push({ ...a, where });
+  }
+  if (changed) AsyncStorage.setItem(PLACE_CACHE_KEY, JSON.stringify(cache)).catch(() => {});
+  return out;
+}
+
+/** Closures this close count as "near you"; farther ones sit behind "Show farther away". */
+export const NEAR_MILES = 25;
+
+export function advisoryMiles(a: Advisory, here: LatLng | null): number | null {
+  return here && a.where ? milesBetween(here, a.where) : null;
+}
+
+/** Closest first. Without your location: Dutchess first, then newest. */
+export function sortAdvisories(list: Advisory[], here: LatLng | null): Advisory[] {
+  if (!here) return [...list].sort((a, b) => Number(b.dutchess) - Number(a.dutchess) || b.date - a.date);
+  const d = (a: Advisory) => advisoryMiles(a, here) ?? Infinity;
+  return [...list].sort((a, b) => d(a) - d(b) || b.date - a.date);
 }
 
 export function storyDate(t: number) {

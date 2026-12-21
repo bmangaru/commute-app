@@ -34,15 +34,30 @@ export async function ensureCoords(
 export type TextResult = 'sent' | 'cancelled' | 'unavailable' | 'no-contacts';
 
 /**
- * Opens the Messages sheet already filled in. iOS never lets an app send a text
- * silently, so you tap Send (this is the one difference from the Shortcut).
+ * Opens iPhone's own Messages sheet with your default people and the message filled in.
+ * You can change anything there (+ adds someone from Contacts) and nothing sends until you tap Send.
  */
 export async function sendCheckIn(contacts: Contact[], message: string): Promise<TextResult> {
   const phones = contacts.map((c) => c.phone.trim()).filter(Boolean);
-  if (!phones.length) return 'no-contacts';
   if (!(await SMS.isAvailableAsync())) return 'unavailable';
   const { result } = await SMS.sendSMSAsync(phones, message);
   return result === 'cancelled' ? 'cancelled' : 'sent';
+}
+
+// ---- The message Commute guesses for the Messages sheet (you can change it there) ----
+// School and Home read naturally ("I am at school", "I am home"); other places use their name.
+const spoken = (p: Place) => (p.id === 'school' ? 'school' : p.name.trim());
+
+export function arrivedText(p: Place) {
+  return p.id === 'home' ? 'I am home' : `I am at ${spoken(p)}`;
+}
+
+export function leavingText(p: Place) {
+  return p.id === 'home' ? "I'm leaving home" : `I'm leaving ${spoken(p)}`;
+}
+
+export function onMyWayText(p: Place) {
+  return p.id === 'home' ? "I'm on my way home" : `I'm on my way to ${spoken(p)}`;
 }
 
 export async function openUrl(url: string): Promise<boolean> {
