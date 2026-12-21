@@ -1,8 +1,10 @@
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Linking, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { Weather } from './modules/commute-route';
+import { endTripCard, readTripCard } from './modules/commute-trip';
+import { sendCheckIn } from './src/actions';
 import TabBar, { Tab, useTabBarHeight } from './src/components/TabBar';
 import FuelLogScreen from './src/screens/FuelLogScreen';
 import FuelScreen from './src/screens/FuelScreen';
@@ -40,7 +42,8 @@ export type Nav = {
 };
 
 function Router() {
-  const { ready } = useSettings();
+  const { ready, settings } = useSettings();
+  useArrivalTextLink(settings.contacts);
   const [tab, setTab] = useState<Tab>('drive');
   const [pages, setPages] = useState<Overlay[]>([]);
   const tabBarHeight = useTabBarHeight();
@@ -91,6 +94,32 @@ function renderPage(page: Overlay, nav: Nav) {
     case 'vehicle':
       return <VehicleEditor vehicleId={page.vehicleId} onClose={nav.back} />;
   }
+}
+
+/**
+ * Tapping the trip's Lock Screen card after you arrive opens commute://text-arrived:
+ * the Messages sheet opens with "I am at school" filled in. You still tap Send.
+ */
+function useArrivalTextLink(contacts: Parameters<typeof sendCheckIn>[0]) {
+  const contactsRef = useRef(contacts);
+  contactsRef.current = contacts;
+  useEffect(() => {
+    const handle = async (url: string | null) => {
+      if (!url || !url.includes('text-arrived')) return;
+      const card = readTripCard();
+      if (!card?.arrivedMessage) return;
+      // Let the app finish coming to the front before the sheet opens.
+      await new Promise((r) => setTimeout(r, 500));
+      const r = await sendCheckIn(contactsRef.current, card.arrivedMessage);
+      if (r === 'sent') {
+        haptic.success();
+        endTripCard();
+      }
+    };
+    Linking.getInitialURL().then(handle);
+    const sub = Linking.addEventListener('url', (e) => handle(e.url));
+    return () => sub.remove();
+  }, []);
 }
 
 const ORDER: Tab[] = ['news', 'drive', 'fuel'];
