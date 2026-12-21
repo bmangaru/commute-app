@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Linking, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Image, Linking, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getDriveRoute, getWeather, isMusicAvailable, Weather } from '../../modules/commute-route';
@@ -57,23 +57,51 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
   // swipe the sheet back up (or tap its handle) to bring your places back.
   const [mapOpen, setMapOpen] = useState(false);
   const [sheetH, setSheetH] = useState(420);
-  const openMap = (open: boolean) => {
-    haptic.tap();
+  const sheetHRef = useRef(420);
+  // How far the sheet is slid down: 0 = full, (sheet height − PEEK) = just the search bar.
+  const slide = useRef(new Animated.Value(0)).current;
+  const openRef = useRef(false);
+  const closedY = () => Math.max(0, sheetHRef.current - PEEK);
+
+  /** Slides the sheet with a spring, then re-centers on you in the part of the map you can see. */
+  const openMap = (open: boolean, velocity = 0) => {
+    if (open !== openRef.current) haptic.tap();
+    openRef.current = open;
+    Animated.spring(slide, {
+      toValue: open ? closedY() : 0,
+      velocity,
+      damping: 22,
+      stiffness: 220,
+      mass: 0.9,
+      useNativeDriver: true,
+    }).start();
     setMapOpen(open);
     onMapOpenRef.current(open);
-    if (!open && hereRef.current) centerOn(hereRef.current, 400);
+    // The map's padding changes with the sheet; wait for it, then center on you so your dot
+    // lands in the open area instead of behind the sheet.
+    setTimeout(() => hereRef.current && centerOn(hereRef.current, 500), 60);
   };
   const onMapOpenRef = useRef(onMapOpen);
   onMapOpenRef.current = onMapOpen;
   const openMapRef = useRef(openMap);
   openMapRef.current = openMap;
+
+  // Drag the sheet: it follows your finger, then settles open or closed (a flick counts too).
   const sheetPan = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 10 && Math.abs(g.dy) > Math.abs(g.dx),
-      onPanResponderRelease: (_, g) => {
-        if (g.dy < -30) openMapRef.current(false);
-        else if (g.dy > 30) openMapRef.current(true);
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 6 && Math.abs(g.dy) > Math.abs(g.dx),
+      onPanResponderGrant: () => slide.stopAnimation(),
+      onPanResponderMove: (_, g) => {
+        const start = openRef.current ? closedY() : 0;
+        slide.setValue(Math.max(0, Math.min(closedY(), start + g.dy)));
       },
+      onPanResponderRelease: (_, g) => {
+        const start = openRef.current ? closedY() : 0;
+        const y = start + g.dy;
+        const open = g.vy > 0.5 ? true : g.vy < -0.5 ? false : y > closedY() / 2;
+        openMapRef.current(open, g.vy);
+      },
+      onPanResponderTerminate: () => openMapRef.current(openRef.current),
     }),
   ).current;
 
@@ -215,9 +243,13 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
       </View>
 
       {/* Bottom sheet */}
-      <View
-        style={[s.sheet, { bottom: bottomInset, paddingBottom: 12 }, mapOpen && { height: PEEK }]}
-        onLayout={(e) => !mapOpen && setSheetH(Math.round(e.nativeEvent.layout.height))}
+      <Animated.View
+        style={[s.sheet, { bottom: bottomInset, paddingBottom: 12, transform: [{ translateY: slide }] }]}
+        onLayout={(e) => {
+          const h = Math.round(e.nativeEvent.layout.height);
+          sheetHRef.current = h;
+          setSheetH(h);
+        }}
       >
         <View {...sheetPan.panHandlers}>
           <Pressable
@@ -234,7 +266,6 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
             <Text style={{ color: C.sub, fontSize: 17 }}>Where to?</Text>
           </Pressable>
         </View>
-        {mapOpen ? null : (
         <ScrollView contentContainerStyle={{ gap: 16, paddingTop: 16, paddingBottom: 8 }} showsVerticalScrollIndicator={false}>
 
           <View style={{ gap: 10 }}>
@@ -329,8 +360,7 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
             </Pressable>
           ) : null}
         </ScrollView>
-        )}
-      </View>
+      </Animated.View>
     </View>
   );
 }
