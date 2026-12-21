@@ -14,6 +14,7 @@ import { useSettings } from '../storage';
 import { C, ICONS } from '../theme';
 import type { LatLng, Place } from '../types';
 import { isWarning, weatherLine } from '../weather';
+import * as haptic from '../haptics';
 
 type Props = {
   /** Height of the tab bar under this screen. */
@@ -57,6 +58,7 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
   const [mapOpen, setMapOpen] = useState(false);
   const [sheetH, setSheetH] = useState(420);
   const openMap = (open: boolean) => {
+    haptic.tap();
     setMapOpen(open);
     onMapOpenRef.current(open);
     if (!open && hereRef.current) centerOn(hereRef.current, 400);
@@ -186,7 +188,10 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
         {weather ? (
           <Pressable
             accessibilityRole="button"
-            onPress={() => onWeather(weather)}
+            onPress={() => {
+              haptic.tap();
+              onWeather(weather);
+            }}
             style={[s.pill, isWarning(weather) && { borderWidth: 1, borderColor: '#7FD3FF' }]}
           >
             <Ionicons name={isWarning(weather) ? 'snow-outline' : 'partly-sunny-outline'} size={18} color="#7FD3FF" />
@@ -224,7 +229,7 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
           >
             <View style={[s.grabber, { marginBottom: 4 }]} />
           </Pressable>
-          <Pressable accessibilityRole="search" onPress={onSearch} style={s.search}>
+          <Pressable accessibilityRole="search" onPress={() => { haptic.tap(); onSearch(); }} style={s.search}>
             <Ionicons name="search" size={20} color={C.sub} />
             <Text style={{ color: C.sub, fontSize: 17 }}>Where to?</Text>
           </Pressable>
@@ -238,7 +243,7 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
               {settings.places.map((p) => {
                 const i = ICONS[p.icon] ?? ICONS.pin;
                 return (
-                  <Pressable key={p.id} accessibilityRole="button" onPress={() => onStart(p)} style={s.place}>
+                  <Pressable key={p.id} accessibilityRole="button" onPress={() => { haptic.tap(); onStart(p); }} style={s.place}>
                     <View style={[s.placeCircle, { backgroundColor: i.color }]}>
                       <Ionicons name={i.name as any} size={26} color={C.bg} />
                     </View>
@@ -247,7 +252,7 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
                   </Pressable>
                 );
               })}
-              <Pressable accessibilityRole="button" onPress={onAddPlace} style={s.place}>
+              <Pressable accessibilityRole="button" onPress={() => { haptic.tap(); onAddPlace(); }} style={s.place}>
                 <View style={[s.placeCircle, { backgroundColor: C.card }]}>
                   <Ionicons name="add" size={26} color={C.sub} />
                 </View>

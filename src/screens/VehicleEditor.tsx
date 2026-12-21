@@ -5,6 +5,7 @@ import { Button, Field, IconButton, s as ui } from '../components/ui';
 import { newId, useSettings } from '../storage';
 import { C } from '../theme';
 import type { Vehicle } from '../types';
+import * as haptic from '../haptics';
 
 export default function VehicleEditor({ vehicleId, onClose }: { vehicleId: string | null; onClose: () => void }) {
   const { settings, update } = useSettings();
@@ -15,11 +16,13 @@ export default function VehicleEditor({ vehicleId, onClose }: { vehicleId: strin
 
   const save = () => {
     if (!name.trim()) {
+      haptic.warn();
       Alert.alert('Give the vehicle a name');
       return;
     }
     const tankGallons = parseFloat(tank) > 0 ? parseFloat(tank) : null;
     if (!gaugeWorks && !tankGallons) {
+      haptic.warn();
       Alert.alert('Add the tank size', 'It\'s needed to show how much gas is left.');
       return;
     }
@@ -29,6 +32,7 @@ export default function VehicleEditor({ vehicleId, onClose }: { vehicleId: strin
       vehicles: existing ? s.vehicles.map((x) => (x.id === v.id ? v : x)) : [...s.vehicles, v],
       activeVehicleId: v.id,
     }));
+    haptic.success();
     onClose();
   };
 
@@ -39,6 +43,7 @@ export default function VehicleEditor({ vehicleId, onClose }: { vehicleId: strin
         text: 'Delete',
         style: 'destructive',
         onPress: () => {
+          haptic.thud();
           update((s) => ({
             ...s,
             vehicles: s.vehicles.filter((x) => x.id !== vehicleId),

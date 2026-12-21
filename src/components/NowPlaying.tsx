@@ -4,6 +4,7 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { MusicState } from '../../modules/commute-route';
 import { clock } from '../music';
 import { C } from '../theme';
+import * as haptic from '../haptics';
 
 type Props = {
   state: MusicState | null;
@@ -55,18 +56,18 @@ export default function NowPlaying({ state, playlist, onControl, onStart, big = 
       ) : null}
 
       <View style={st.controls}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Previous song" onPress={() => onControl('previous')} disabled={!has} style={st.small} hitSlop={6}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Previous song" onPress={() => ctl(onControl, 'previous')} disabled={!has} style={st.small} hitSlop={6}>
           <Ionicons name="play-skip-back" size={24} color={has ? C.text : '#4A5260'} />
         </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={state?.isPlaying ? 'Pause' : 'Play'}
-          onPress={() => (has ? onControl(state!.isPlaying ? 'pause' : 'resume') : onStart())}
+          onPress={() => (has ? ctl(onControl, state!.isPlaying ? 'pause' : 'resume') : go(onStart))}
           style={st.play}
         >
           <Ionicons name={state?.isPlaying ? 'pause' : 'play'} size={26} color={C.bg} style={!state?.isPlaying ? { marginLeft: 3 } : undefined} />
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Next song" onPress={() => onControl('next')} disabled={!has} style={st.small} hitSlop={6}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Next song" onPress={() => ctl(onControl, 'next')} disabled={!has} style={st.small} hitSlop={6}>
           <Ionicons name="play-skip-forward" size={24} color={has ? C.text : '#4A5260'} />
         </Pressable>
       </View>
@@ -84,7 +85,7 @@ export function MiniPlayer({ state, playlist, onControl, onStart, onOpen }: Omit
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="Open music"
-      onPress={onOpen}
+      onPress={onOpen && (() => go(onOpen))}
       style={[st.card, { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }]}
     >
       {state?.artwork ? (
@@ -105,12 +106,12 @@ export function MiniPlayer({ state, playlist, onControl, onStart, onOpen }: Omit
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={state?.isPlaying ? 'Pause' : 'Play'}
-        onPress={() => (has ? onControl(state!.isPlaying ? 'pause' : 'resume') : onStart())}
+        onPress={() => (has ? ctl(onControl, state!.isPlaying ? 'pause' : 'resume') : go(onStart))}
         style={st.small}
       >
         <Ionicons name={state?.isPlaying ? 'pause' : 'play'} size={26} color={C.text} />
       </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Next song" onPress={() => onControl('next')} disabled={!has} style={st.small}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Next song" onPress={() => ctl(onControl, 'next')} disabled={!has} style={st.small}>
         <Ionicons name="play-skip-forward" size={24} color={has ? C.text : '#4A5260'} />
       </Pressable>
     </Pressable>
@@ -131,3 +132,13 @@ const st = StyleSheet.create({
   small: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   play: { width: 58, height: 58, borderRadius: 29, backgroundColor: C.text, alignItems: 'center', justifyContent: 'center' },
 });
+
+/** Every player button gives the same light tap. */
+function ctl(onControl: Props['onControl'], a: Parameters<Props['onControl']>[0]) {
+  haptic.tap();
+  onControl(a);
+}
+function go(fn: () => void) {
+  haptic.tap();
+  fn();
+}

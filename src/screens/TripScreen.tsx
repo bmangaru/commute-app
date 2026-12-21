@@ -22,6 +22,7 @@ import { useSettings } from '../storage';
 import { C } from '../theme';
 import type { LatLng, Place, TripPrefs } from '../types';
 import { getHazards, HAZARD_INFO, prettyCondition } from '../weather';
+import * as haptic from '../haptics';
 
 const REFRESH_MS = 2 * 60 * 1000;
 const ARRIVED_MILES = 0.12; // about 200 m: you're in the parking lot
@@ -112,11 +113,16 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
       const to = await ensureCoords(place, update, me);
       if (cancelled) return;
       setDest(to);
+      let found = false;
       if (me && to) {
         const r = await getDriveRoute(me, to);
+        found = !!r;
         if (!cancelled) setRoute(r);
       }
-      if (!cancelled) setLoading(false);
+      if (cancelled) return;
+      setLoading(false);
+      // "No route found" shows on screen; a buzz points to it.
+      if (!found) haptic.warn();
       if (me) {
         getWeather(me).then((w) => !cancelled && setWeather(w));
         getNearbyAlerts(settings.alertsSource, me).then((r) => !cancelled && setAlerts(r.alerts));
@@ -132,6 +138,7 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
   const arrive = () => {
     if (arrivedAt.current) return;
     arrivedAt.current = Date.now();
+    haptic.success();
     setArrived(true);
     followRef.current = false;
     setFollow(false);
@@ -234,6 +241,7 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
   };
   const textNow = async () => {
     const r = await sendCheckIn(settings.contacts, guessMessage());
+    if (r === 'sent') haptic.success();
     setTextStatus(r === 'sent' ? 'sent' : r === 'cancelled' ? 'cancelled' : 'failed');
   };
 
@@ -245,6 +253,7 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
   const hazard = weather ? getHazards(weather)[0] : undefined;
 
   const startTrip = async () => {
+    haptic.tick();
     // Remember the choices for next time.
     if (saved) update((s) => ({ ...s, places: s.places.map((p) => (p.id === saved.id ? { ...p, prefs } : p)) }));
     else update((s) => ({ ...s, tripDefaults: prefs }));
@@ -268,6 +277,7 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
     // 2. Text. Waits until you send or cancel the Messages sheet.
     if (prefs.text) {
       const r = await sendCheckIn(settings.contacts, startMessage);
+      if (r === 'sent') haptic.success();
       setTextStatus(r === 'sent' ? 'sent' : r === 'cancelled' ? 'cancelled' : 'failed');
     }
     // 3. Waze, or stay here on the map.
@@ -550,7 +560,10 @@ function Tile({ icon, label, color, on, onPress }: { icon: string; label: string
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: on }}
-      onPress={onPress}
+      onPress={() => {
+        haptic.tap();
+        onPress();
+      }}
       style={[st.driveBtn, { borderWidth: 2, borderColor: on ? color : 'transparent' }]}
     >
       <Ionicons name={icon as any} size={22} color={on ? color : C.sub} />

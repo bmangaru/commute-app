@@ -19,6 +19,7 @@ import { SettingsProvider, useSettings } from './src/storage';
 import { C } from './src/theme';
 import type { Place } from './src/types';
 import UpdateGate from './src/UpdateGate';
+import * as haptic from './src/haptics';
 
 /** Full-screen pages that open on top of the tabs. They stack, so closing one shows the one under it. */
 export type Overlay =
@@ -128,6 +129,7 @@ function TabPager({ tab, onTab, nav, bottomInset, covered }: { tab: Tab; onTab: 
     const i = Math.max(0, Math.min(ORDER.length - 1, Math.round(x / width)));
     if (i !== shown.current) {
       shown.current = i;
+      haptic.tick();
       onTab(ORDER[i]);
     }
     return i;

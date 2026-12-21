@@ -3,6 +3,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
 import { C, ICONS } from '../theme';
 import type { PlaceIcon } from '../types';
+import * as haptic from '../haptics';
 
 export function SectionLabel({ children }: { children: React.ReactNode }) {
   return <Text style={s.section}>{children}</Text>;
@@ -55,7 +56,10 @@ export function Chip({ label, selected, onPress }: { label: string; selected: bo
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      onPress={onPress}
+      onPress={() => {
+        haptic.tap();
+        onPress();
+      }}
       style={[s.chip, selected && { backgroundColor: C.blue }]}
     >
       <Text style={[s.chipText, selected && { color: C.bg }]}>{label}</Text>

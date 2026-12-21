@@ -8,6 +8,7 @@ import { geocode, getHere, milesBetween } from '../geo';
 import { newId, useSettings } from '../storage';
 import { C } from '../theme';
 import type { LatLng, Place } from '../types';
+import * as haptic from '../haptics';
 
 function toPlace(f: FoundPlace): Place {
   return {
@@ -71,7 +72,10 @@ export default function SearchScreen({ onCancel, onGo }: { onCancel: () => void;
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Save',
-        onPress: () => update((s) => ({ ...s, places: [...s.places, { ...toPlace(f), icon: 'cart' }] })),
+        onPress: () => {
+          haptic.success();
+          update((s) => ({ ...s, places: [...s.places, { ...toPlace(f), icon: 'cart' }] }));
+        },
       },
     ]);
   };

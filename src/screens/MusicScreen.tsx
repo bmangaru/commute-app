@@ -8,6 +8,7 @@ import { Card, Chip, IconButton, s as ui } from '../components/ui';
 import { useMusic } from '../music';
 import { useSettings } from '../storage';
 import { C } from '../theme';
+import * as haptic from '../haptics';
 
 /** The full Music page. Opens over everything (from the mini player or Setup) and closes with the chevron. */
 export default function MusicScreen({ onClose }: { onClose: () => void }) {
@@ -31,7 +32,13 @@ export default function MusicScreen({ onClose }: { onClose: () => void }) {
   const reshuffle = () =>
     Alert.alert('Start a new shuffle?', `This reshuffles "${playlist}" and starts over, in Commute and Lift. Songs can repeat from your current round.`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Reshuffle', onPress: () => play(playlist, true) },
+      {
+        text: 'Reshuffle',
+        onPress: () => {
+          haptic.tap();
+          play(playlist, true);
+        },
+      },
     ]);
 
   return (
@@ -69,7 +76,7 @@ export default function MusicScreen({ onClose }: { onClose: () => void }) {
             ) : null}
 
             <Card>
-              <Pressable onPress={() => play(playlist)} style={ui.row}>
+              <Pressable onPress={() => { haptic.tap(); play(playlist); }} style={ui.row}>
                 <Ionicons name="play-circle" size={24} color={C.purple} />
                 <View style={{ flex: 1 }}>
                   <Text style={ui.rowText}>Play "{playlist}"</Text>

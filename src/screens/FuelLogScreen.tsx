@@ -5,6 +5,7 @@ import { Button, Chip, s as ui } from '../components/ui';
 import { fmt1, fuelStats } from '../fuel';
 import { newId, useSettings } from '../storage';
 import { C } from '../theme';
+import * as haptic from '../haptics';
 
 const DAY = 24 * 3600 * 1000;
 
@@ -24,10 +25,12 @@ export default function FuelLogScreen({ vehicleId, onClose }: { vehicleId: strin
 
   const save = () => {
     if (!valid) {
+      haptic.warn();
       Alert.alert('Enter the miles and gallons');
       return;
     }
     if (mpg! > 80 || mpg! < 3) {
+      haptic.warn();
       Alert.alert(`${fmt1(mpg!)} MPG looks off`, 'Double-check the miles and gallons.');
       return;
     }
@@ -38,6 +41,7 @@ export default function FuelLogScreen({ vehicleId, onClose }: { vehicleId: strin
       // A full tank resets the estimated gauge.
       milesSinceFill: { ...s.milesSinceFill, [vehicleId]: 0 },
     }));
+    haptic.success();
     onClose();
   };
 

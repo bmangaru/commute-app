@@ -6,6 +6,7 @@ import { Button, Card, Divider, IconButton, SectionLabel, s as ui } from '../com
 import { estimateGauge, fmt1, fuelStats, mpgOf } from '../fuel';
 import { useSettings } from '../storage';
 import { C } from '../theme';
+import * as haptic from '../haptics';
 
 type Props = {
   bottomInset: number;
@@ -61,7 +62,14 @@ export default function FuelScreen({ bottomInset, onSetup, onLog, onEditVehicle 
   const removeFillUp = (id: string) =>
     Alert.alert('Delete this fill-up?', undefined, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => update((s) => ({ ...s, fillUps: s.fillUps.filter((f) => f.id !== id) })) },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          haptic.thud();
+          update((s) => ({ ...s, fillUps: s.fillUps.filter((f) => f.id !== id) }));
+        },
+      },
     ]);
 
   return (
@@ -78,7 +86,10 @@ export default function FuelScreen({ bottomInset, onSetup, onLog, onEditVehicle 
                 key={v.id}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
-                onPress={() => update((s) => ({ ...s, activeVehicleId: v.id }))}
+                onPress={() => {
+                  haptic.tap();
+                  update((s) => ({ ...s, activeVehicleId: v.id }));
+                }}
                 onLongPress={() => onEditVehicle(v.id)}
                 style={[st.segItem, on && { backgroundColor: C.line }]}
               >

@@ -7,6 +7,7 @@ import { geocode, getHere } from '../geo';
 import { newId, useSettings } from '../storage';
 import { C, ICONS } from '../theme';
 import type { Place, PlaceIcon } from '../types';
+import * as haptic from '../haptics';
 
 export default function PlaceEditor({ placeId, onClose }: { placeId: string | null; onClose: () => void }) {
   const { settings, update } = useSettings();
@@ -27,6 +28,7 @@ export default function PlaceEditor({ placeId, onClose }: { placeId: string | nu
 
   const save = async () => {
     if (!draft.name.trim() || !draft.address.trim()) {
+      haptic.warn();
       Alert.alert('Add a name and an address');
       return;
     }
@@ -43,6 +45,7 @@ export default function PlaceEditor({ placeId, onClose }: { placeId: string | nu
       }
       next = { ...draft, latitude: found?.latitude ?? null, longitude: found?.longitude ?? null };
       if (!found) {
+        haptic.warn();
         Alert.alert("Couldn't find that address", 'Saved anyway. Try adding the town and state.');
       }
     }
@@ -51,6 +54,7 @@ export default function PlaceEditor({ placeId, onClose }: { placeId: string | nu
       places: existing ? s.places.map((p) => (p.id === next.id ? next : p)) : [...s.places, next],
     }));
     setSaving(false);
+    if (next.latitude != null) haptic.success();
     onClose();
   };
 
@@ -61,6 +65,7 @@ export default function PlaceEditor({ placeId, onClose }: { placeId: string | nu
         text: 'Delete',
         style: 'destructive',
         onPress: () => {
+          haptic.thud();
           update((s) => ({
             ...s,
             places: s.places.filter((p) => p.id !== draft.id),
