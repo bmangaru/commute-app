@@ -90,8 +90,9 @@ public class CommuteRouteModule: Module {
       var coords = [CLLocationCoordinate2D](repeating: kCLLocationCoordinate2DInvalid, count: count)
       route.polyline.getCoordinates(&coords, range: NSRange(location: 0, length: count))
 
-      // About 300 points is plenty to draw the line on a phone screen.
-      let step = max(1, count / 300)
+      // Keep every point Apple gives (up to 6,000), so the line follows each turn and street
+      // up close. Thinning it to a few hundred made the line cut across yards while driving.
+      let step = max(1, count / 6000)
       var points: [[String: Double]] = []
       var i = 0
       while i < count {

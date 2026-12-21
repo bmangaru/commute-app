@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import React, { useEffect, useRef, useState } from 'react';
-import { PanResponder, Pressable, ScrollView, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
+import { PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -15,12 +15,12 @@ import {
 import { arrivalTime, arrivedText, ensureCoords, leavingText, onMyWayText, openUrl, sendCheckIn, trafficLevel, wazeUrl } from '../actions';
 import { ALERT_STYLE, alertsOnRoute, getNearbyAlerts, RoadAlert, sortByDistance } from '../alerts';
 import NowPlaying, { MiniPlayer } from '../components/NowPlaying';
-import { Divider, SectionLabel, s as ui } from '../components/ui';
+import { s as ui } from '../components/ui';
 import { coordsOf, formatDuration, getHere, milesBetween, nearPlace } from '../geo';
 import { useMusic } from '../music';
 import { useSettings } from '../storage';
 import { C } from '../theme';
-import type { LatLng, NavChoice, Place, TripPrefs } from '../types';
+import type { LatLng, Place, TripPrefs } from '../types';
 import { getHazards, HAZARD_INFO, prettyCondition } from '../weather';
 
 const REFRESH_MS = 2 * 60 * 1000;
@@ -63,7 +63,9 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
   const [textStatus, setTextStatus] = useState<TextStatus>('none');
   // Where you were when you tapped Start: decides which place you're leaving.
   const [startPoint, setStartPoint] = useState<LatLng | null>(null);
-  const music = useMusic(phase === 'driving' && isMusicAvailable);
+  const music = useMusic(isMusicAvailable);
+  // Pausing the player on the start screen means "no music this trip".
+  const musicOff = useRef(false);
   const [arrived, setArrived] = useState(false);
   // Where you've actually driven (drawn gray) and whether the map follows you.
   const [trail, setTrail] = useState<LatLng[]>([]);
@@ -258,8 +260,11 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
       followCamera(here, headingFor(here));
     }
 
-    // 1. Music. play() waits until the song is really playing.
-    if (prefs.music && isMusicAvailable && (await musicAuthorize()) === 'authorized') await music.play(settings.playlistName);
+    // 1. Music, unless you paused it on this screen (or it's already playing).
+    //    play() waits until the song is really playing.
+    if (isMusicAvailable && !musicOff.current && !music.state?.isPlaying && (await musicAuthorize()) === 'authorized') {
+      await music.play(settings.playlistName);
+    }
     // 2. Text. Waits until you send or cancel the Messages sheet.
     if (prefs.text) {
       const r = await sendCheckIn(settings.contacts, startMessage);
@@ -271,7 +276,7 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
 
   const startHint = (() => {
     const steps = [
-      prefs.music && isMusicAvailable ? `plays "${settings.playlistName}"` : null,
+      isMusicAvailable && !musicOff.current ? `plays "${settings.playlistName}"` : null,
       prefs.text ? 'opens Messages' : null,
       prefs.nav === 'waze' ? 'opens Waze' : 'shows the map here',
     ].filter(Boolean) as string[];
@@ -428,7 +433,7 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
               </View>
             </View>
           ) : null}
-          {isMusicAvailable && (music.state?.title || prefs.music) && !arrived ? (
+          {isMusicAvailable && (music.state?.title || !musicOff.current) && !arrived ? (
             <View {...playerPan.panHandlers} style={{ gap: 6 }}>
               <Pressable
                 accessibilityRole="button"
@@ -523,58 +528,32 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
             />
           </View>
 
-          <SectionLabel>When I start</SectionLabel>
-          <View style={ui.card}>
-            <View style={ui.row}>
-              <Ionicons name="musical-notes-outline" size={22} color={C.purple} />
-              <View style={{ flex: 1 }}>
-                <Text style={[ui.rowText, !isMusicAvailable && { color: C.sub }]}>Play music</Text>
-                <Text style={ui.rowSub}>
-                  {isMusicAvailable ? `"${settings.playlistName}" · picks up where you left off` : 'Only in your TestFlight build'}
-                </Text>
-              </View>
-              <Switch
-                value={prefs.music && isMusicAvailable}
-                disabled={!isMusicAvailable}
-                onValueChange={(v) => setPrefs((p) => ({ ...p, music: v }))}
-                trackColor={{ true: C.green, false: C.line }}
-              />
-            </View>
-            <Divider />
-            <View style={ui.row}>
-              <Ionicons name="chatbubble-outline" size={22} color={C.green} />
-              <View style={{ flex: 1 }}>
-                <Text style={ui.rowText}>{names ? `Text ${names}` : 'Send a text'}</Text>
-                <Text style={ui.rowSub} numberOfLines={1}>
-                  "{startMessage}" · you check it and tap Send
-                </Text>
-              </View>
-              <Switch value={prefs.text} onValueChange={(v) => setPrefs((p) => ({ ...p, text: v }))} trackColor={{ true: C.green, false: C.line }} />
-            </View>
-            <Divider />
-            <View style={{ padding: 16, gap: 10 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <Ionicons name="navigate-outline" size={22} color={C.blue} />
-                <Text style={ui.rowText}>Directions</Text>
-              </View>
-              <View style={st.segment}>
-                {(['waze', 'none'] as NavChoice[]).map((n) => {
-                  const on = prefs.nav === n;
-                  return (
-                    <Pressable
-                      key={n}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: on }}
-                      onPress={() => setPrefs((p) => ({ ...p, nav: n }))}
-                      style={[st.segItem, on && { backgroundColor: C.line }]}
-                    >
-                      <Text style={[st.segText, on && { color: C.text }]}>{n === 'waze' ? 'Waze' : 'Map only'}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
+          {isMusicAvailable ? (
+            <NowPlaying
+              state={music.state}
+              playlist={settings.playlistName}
+              onControl={(a) => {
+                if (a === 'pause') musicOff.current = true;
+                if (a === 'resume') musicOff.current = false;
+                music.control(a);
+              }}
+              onStart={() => {
+                musicOff.current = false;
+                music.play(settings.playlistName);
+              }}
+            />
+          ) : null}
+
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Tile icon="chatbubble" label="Text" color={C.green} on={prefs.text} onPress={() => setPrefs((p) => ({ ...p, text: !p.text }))} />
+            <Tile icon="navigate" label="Waze" color={C.blue} on={prefs.nav === 'waze'} onPress={() => setPrefs((p) => ({ ...p, nav: 'waze' }))} />
+            <Tile icon="map" label="Map only" color={C.blue} on={prefs.nav === 'none'} onPress={() => setPrefs((p) => ({ ...p, nav: 'none' }))} />
           </View>
+          <Text style={[ui.rowSub, { marginHorizontal: 4 }]}>
+            {prefs.text
+              ? `Text: "${startMessage}"${names ? ` to ${names}` : ''}. You check it in Messages and tap Send.`
+              : 'Text is off for this trip. Tap it to send a text when you start.'}
+          </Text>
         </ScrollView>
 
         <View style={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 12, gap: 8 }}>
@@ -585,6 +564,21 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
         </View>
       </View>
     </View>
+  );
+}
+
+/** A square choice tile, like the driving screen's buttons. Outlined in its color when on. */
+function Tile({ icon, label, color, on, onPress }: { icon: string; label: string; color: string; on: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: on }}
+      onPress={onPress}
+      style={[st.driveBtn, { borderWidth: 2, borderColor: on ? color : 'transparent' }]}
+    >
+      <Ionicons name={icon as any} size={22} color={on ? color : C.sub} />
+      <Text style={[st.driveBtnText, !on && { color: C.sub }]}>{label}</Text>
+    </Pressable>
   );
 }
 
