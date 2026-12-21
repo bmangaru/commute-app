@@ -74,11 +74,19 @@ export default function NowPlaying({ state, playlist, onControl, onStart, big = 
   );
 }
 
-/** One slim row for while you drive: cover, song, play/pause and skip. */
-export function MiniPlayer({ state, playlist, onControl, onStart }: Omit<Props, 'big'>) {
+/**
+ * One slim row: cover, song, play/pause and skip. Same as Lift's. Tapping the card opens the
+ * full Music page; the play/pause and skip buttons work right here.
+ */
+export function MiniPlayer({ state, playlist, onControl, onStart, onOpen }: Omit<Props, 'big'> & { onOpen?: () => void }) {
   const has = !!state?.title;
   return (
-    <View style={[st.card, { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }]}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Open music"
+      onPress={onOpen}
+      style={[st.card, { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }]}
+    >
       {state?.artwork ? (
         <Image source={{ uri: state.artwork }} style={{ width: 40, height: 40, borderRadius: 8 }} />
       ) : (
@@ -105,7 +113,7 @@ export function MiniPlayer({ state, playlist, onControl, onStart }: Omit<Props, 
       <Pressable accessibilityRole="button" accessibilityLabel="Next song" onPress={() => onControl('next')} disabled={!has} style={st.small}>
         <Ionicons name="play-skip-forward" size={24} color={has ? C.text : '#4A5260'} />
       </Pressable>
-    </View>
+    </Pressable>
   );
 }
 

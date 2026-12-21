@@ -9,7 +9,8 @@ import { useMusic } from '../music';
 import { useSettings } from '../storage';
 import { C } from '../theme';
 
-export default function MusicScreen({ bottomInset, onSetup }: { bottomInset: number; onSetup: () => void }) {
+/** The full Music page. Opens over everything (from the mini player or Setup) and closes with the chevron. */
+export default function MusicScreen({ onClose }: { onClose: () => void }) {
   const { settings, update } = useSettings();
   const { state, error, play, control } = useMusic(true);
   const [access, setAccess] = useState<string | null>(null);
@@ -28,18 +29,18 @@ export default function MusicScreen({ bottomInset, onSetup }: { bottomInset: num
   const found = lists.some((l) => l.toLowerCase() === playlist.toLowerCase());
 
   const reshuffle = () =>
-    Alert.alert('Start a new shuffle?', `Commute will reshuffle "${playlist}" and start over. Songs can repeat from your current round.`, [
+    Alert.alert('Start a new shuffle?', `This reshuffles "${playlist}" and starts over, in Commute and Lift. Songs can repeat from your current round.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Reshuffle', onPress: () => play(playlist, true) },
     ]);
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={['top']}>
-      <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 8, paddingBottom: bottomInset + 24, gap: 16 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={{ color: C.text, fontSize: 32, fontWeight: '700' }}>Music</Text>
-          <IconButton name="settings-outline" label="Setup" onPress={onSetup} />
-        </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 4 }}>
+        <IconButton name="chevron-down" label="Close music" onPress={onClose} />
+        <Text style={{ color: C.text, fontSize: 28, fontWeight: '700' }}>Music</Text>
+      </View>
+      <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 8, paddingBottom: 40, gap: 16 }}>
 
         {!isMusicAvailable ? (
           <Card style={{ padding: 20, gap: 8 }}>

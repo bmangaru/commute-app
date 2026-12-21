@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import React, { useEffect, useRef, useState } from 'react';
-import { PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -14,7 +14,7 @@ import {
 } from '../../modules/commute-route';
 import { arrivalTime, arrivedText, ensureCoords, leavingText, onMyWayText, openUrl, sendCheckIn, trafficLevel, wazeUrl } from '../actions';
 import { ALERT_STYLE, alertsOnRoute, getNearbyAlerts, RoadAlert, sortByDistance } from '../alerts';
-import NowPlaying, { MiniPlayer } from '../components/NowPlaying';
+import { MiniPlayer } from '../components/NowPlaying';
 import { s as ui } from '../components/ui';
 import { coordsOf, formatDuration, getHere, milesBetween, nearPlace } from '../geo';
 import { useMusic } from '../music';
@@ -38,7 +38,7 @@ const MOVING_SPEED = 2.5; // within this of where you started, the text guess is
 type Phase = 'summary' | 'driving';
 type TextStatus = 'none' | 'sent' | 'cancelled' | 'failed';
 
-export default function TripScreen({ place: start, onDone }: { place: Place; onDone: () => void }) {
+export default function TripScreen({ place: start, onDone, onMusic }: { place: Place; onDone: () => void; onMusic: () => void }) {
   const { settings, update } = useSettings();
   const insets = useSafeAreaInsets();
   const saved = settings.places.find((p) => p.id === start.id);
@@ -284,21 +284,6 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
     return text.charAt(0).toUpperCase() + text.slice(1);
   })();
 
-  // Swipe the player down to a slim bar, up to bring it back.
-  const collapsed = !!settings.playerCollapsed;
-  const setCollapsed = (v: boolean) => update((s) => ({ ...s, playerCollapsed: v }));
-  const playerPan = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 12 && Math.abs(g.dy) > Math.abs(g.dx),
-      onPanResponderRelease: (_, g) => {
-        if (g.dy > 30) setCollapsedRef.current(true);
-        else if (g.dy < -30) setCollapsedRef.current(false);
-      },
-    }),
-  ).current;
-  const setCollapsedRef = useRef(setCollapsed);
-  setCollapsedRef.current = setCollapsed;
-
   // Put your dot low on the screen (DOT_POSITION), so most of the map is the road ahead.
   const cardBottom = insets.top + 8 + 112;
   const dotY = cardBottom + DOT_POSITION * (screenH - panelH - cardBottom);
@@ -434,22 +419,13 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
             </View>
           ) : null}
           {isMusicAvailable && (music.state?.title || !musicOff.current) && !arrived ? (
-            <View {...playerPan.panHandlers} style={{ gap: 6 }}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={collapsed ? 'Show the full player' : 'Make the player smaller'}
-                onPress={() => setCollapsed(!collapsed)}
-                hitSlop={10}
-                style={st.grabberHit}
-              >
-                <View style={st.grabber} />
-              </Pressable>
-              {collapsed ? (
-                <MiniPlayer state={music.state} playlist={settings.playlistName} onControl={music.control} onStart={() => music.play(settings.playlistName)} />
-              ) : (
-                <NowPlaying state={music.state} playlist={settings.playlistName} onControl={music.control} onStart={() => music.play(settings.playlistName)} />
-              )}
-            </View>
+            <MiniPlayer
+              state={music.state}
+              playlist={settings.playlistName}
+              onControl={music.control}
+              onStart={() => music.play(settings.playlistName)}
+              onOpen={onMusic}
+            />
           ) : null}
           {arrived ? (
             <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -529,7 +505,7 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
           </View>
 
           {isMusicAvailable ? (
-            <NowPlaying
+            <MiniPlayer
               state={music.state}
               playlist={settings.playlistName}
               onControl={(a) => {
@@ -541,6 +517,7 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
                 musicOff.current = false;
                 music.play(settings.playlistName);
               }}
+              onOpen={onMusic}
             />
           ) : null}
 
@@ -618,8 +595,6 @@ const st = StyleSheet.create({
   driveBtn: { flex: 1, height: 64, borderRadius: 16, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', gap: 4 },
   driveBtnText: { color: C.text, fontSize: 13, fontWeight: '600' },
   doneBtn: { height: 56, borderRadius: 16, backgroundColor: '#5FD47E', alignItems: 'center', justifyContent: 'center' },
-  grabberHit: { alignSelf: 'center', paddingVertical: 4, paddingHorizontal: 30 },
-  grabber: { width: 40, height: 5, borderRadius: 3, backgroundColor: '#39414D' },
   recenter: {
     position: 'absolute',
     alignSelf: 'center',

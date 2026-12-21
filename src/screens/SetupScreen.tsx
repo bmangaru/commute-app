@@ -3,13 +3,13 @@ import React from 'react';
 import { KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { isRouteAvailable } from '../../modules/commute-route';
-import { Card, Chip, Divider, Field, IconButton, PlaceBadge, SectionLabel, s as ui } from '../components/ui';
+import { Card, Chip, Divider, IconButton, PlaceBadge, SectionLabel, s as ui } from '../components/ui';
 import { newId, useSettings } from '../storage';
 import { C } from '../theme';
 
 const RADII = [0.5, 1, 2, 5];
 
-export default function SetupScreen({ onBack, onEditPlace }: { onBack: () => void; onEditPlace: (id: string | null) => void }) {
+export default function SetupScreen({ onBack, onEditPlace, onMusic }: { onBack: () => void; onEditPlace: (id: string | null) => void; onMusic: () => void }) {
   const { settings, update } = useSettings();
 
   const setContact = (id: string, key: 'name' | 'phone', value: string) =>
@@ -117,14 +117,16 @@ export default function SetupScreen({ onBack, onEditPlace }: { onBack: () => voi
           </Text>
 
           <SectionLabel>Music</SectionLabel>
-          <Field
-            label="Playlist on this iPhone"
-            value={settings.playlistName}
-            onChangeText={(v) => update((s) => ({ ...s, playlistName: v }))}
-            placeholder="lofi"
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
+          <Card>
+            <Pressable accessibilityRole="button" onPress={onMusic} style={ui.row}>
+              <Ionicons name="musical-notes" size={22} color={C.purple} />
+              <View style={{ flex: 1 }}>
+                <Text style={ui.rowText}>Music</Text>
+                <Text style={ui.rowSub}>{settings.playlistName} · shared with Lift, no repeats</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={C.sub} />
+            </Pressable>
+          </Card>
 
           <Text style={[ui.rowSub, { marginHorizontal: 4, marginTop: 8 }]}>
             Drive times, place search and weather: {isRouteAvailable ? 'Apple Maps & Apple Weather' : 'only in your TestFlight build, not Expo Go'}

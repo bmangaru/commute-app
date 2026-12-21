@@ -49,8 +49,6 @@ export interface Settings {
   tripDefaults: TripPrefs;
   /** Playlist on this iPhone that Commute plays. */
   playlistName: string;
-  /** The driving screen's music player is swiped down to a slim bar. */
-  playerCollapsed?: boolean;
   /** Fuel tab */
   vehicles: Vehicle[];
   fillUps: FillUp[];

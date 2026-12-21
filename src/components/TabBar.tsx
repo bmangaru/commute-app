@@ -4,12 +4,11 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C } from '../theme';
 
-export type Tab = 'news' | 'drive' | 'music' | 'fuel';
+export type Tab = 'news' | 'drive' | 'fuel';
 
 const TABS: { key: Tab; label: string; icon: string; iconOn: string }[] = [
   { key: 'news', label: 'Conditions', icon: 'partly-sunny-outline', iconOn: 'partly-sunny' },
   { key: 'drive', label: 'Drive', icon: 'map-outline', iconOn: 'map' },
-  { key: 'music', label: 'Music', icon: 'musical-notes-outline', iconOn: 'musical-notes' },
   { key: 'fuel', label: 'Fuel', icon: 'speedometer-outline', iconOn: 'speedometer' },
 ];
 

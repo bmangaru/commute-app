@@ -1,9 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getDriveRoute, getWeather, Weather } from '../../modules/commute-route';
+import { getDriveRoute, getWeather, isMusicAvailable, Weather } from '../../modules/commute-route';
+import { MiniPlayer } from '../components/NowPlaying';
+import { useMusic } from '../music';
 import { ensureCoords } from '../actions';
 import { ALERT_STYLE, getNearbyAlerts, minutesAgo, RoadAlert, sortByDistance } from '../alerts';
 import { Card, Divider, SectionLabel, s as ui } from '../components/ui';
@@ -21,12 +23,20 @@ type Props = {
   onSearch: () => void;
   onSetup: () => void;
   onAddPlace: () => void;
+  onMusic: () => void;
+  /** This page is the one on screen (nothing on top of it). */
+  active: boolean;
+  /** The map was opened full screen (true) or closed (false). Page swiping pauses while it's open. */
+  onMapOpen: (open: boolean) => void;
 };
+
+/** How much of the sheet shows while the map is open: the handle and the search bar. */
+const PEEK = 92;
 
 const FALLBACK = { latitude: 41.13, longitude: -73.79 };
 const ZOOM = { latitudeDelta: 0.12, longitudeDelta: 0.12 };
 
-export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, onSetup, onAddPlace }: Props) {
+export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, onSetup, onAddPlace, onMusic, active, onMapOpen }: Props) {
   const { settings, update } = useSettings();
   const insets = useSafeAreaInsets();
   const mapRef = useRef<MapView>(null);
@@ -40,7 +50,34 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
     else pendingCenter.current = p;
   };
 
+  const music = useMusic(active && isMusicAvailable);
+
+  // The map stays still and just shows the area. Tap it to open it full screen and move around;
+  // swipe the sheet back up (or tap its handle) to bring your places back.
+  const [mapOpen, setMapOpen] = useState(false);
+  const [sheetH, setSheetH] = useState(420);
+  const openMap = (open: boolean) => {
+    setMapOpen(open);
+    onMapOpenRef.current(open);
+    if (!open && hereRef.current) centerOn(hereRef.current, 400);
+  };
+  const onMapOpenRef = useRef(onMapOpen);
+  onMapOpenRef.current = onMapOpen;
+  const openMapRef = useRef(openMap);
+  openMapRef.current = openMap;
+  const sheetPan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 10 && Math.abs(g.dy) > Math.abs(g.dx),
+      onPanResponderRelease: (_, g) => {
+        if (g.dy < -30) openMapRef.current(false);
+        else if (g.dy > 30) openMapRef.current(true);
+      },
+    }),
+  ).current;
+
   const [here, setHere] = useState<LatLng | null>(null);
+  const hereRef = useRef<LatLng | null>(null);
+  hereRef.current = here;
   const [etas, setEtas] = useState<Record<string, number | null>>({});
   const [weather, setWeather] = useState<Weather | null>(null);
   const [alerts, setAlerts] = useState<RoadAlert[]>([]);
@@ -103,6 +140,10 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
         showsTraffic
         showsUserLocation
         showsCompass={false}
+        scrollEnabled={mapOpen}
+        zoomEnabled={mapOpen}
+        rotateEnabled={false}
+        pitchEnabled={false}
         userInterfaceStyle="dark"
         initialRegion={{ ...FALLBACK, ...ZOOM }}
         onMapReady={() => {
@@ -116,7 +157,7 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
             centerOn({ latitude: c.latitude, longitude: c.longitude });
           }
         }}
-        mapPadding={{ top: 0, right: 0, bottom: 380 + bottomInset, left: 0 }}
+        mapPadding={{ top: 0, right: 0, bottom: (mapOpen ? PEEK : sheetH) + bottomInset, left: 0 }}
       >
         {alerts.map((a) => {
           const st = ALERT_STYLE[a.kind];
@@ -129,6 +170,16 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
           );
         })}
       </MapView>
+
+      {/* Still map: a tap opens it. Sideways swipes pass through to change pages. */}
+      {!mapOpen ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open the map"
+          onPress={() => openMap(true)}
+          style={[StyleSheet.absoluteFill, { bottom: sheetH + bottomInset }]}
+        />
+      ) : null}
 
       {/* Top bar: weather on the left, setup + recenter on the right */}
       <View style={[s.topBar, { top: insets.top + 8 }]} pointerEvents="box-none">
@@ -159,13 +210,27 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
       </View>
 
       {/* Bottom sheet */}
-      <View style={[s.sheet, { bottom: bottomInset, paddingBottom: 12 }]}>
-        <View style={s.grabber} />
-        <ScrollView contentContainerStyle={{ gap: 16, paddingBottom: 8 }} showsVerticalScrollIndicator={false}>
+      <View
+        style={[s.sheet, { bottom: bottomInset, paddingBottom: 12 }, mapOpen && { height: PEEK }]}
+        onLayout={(e) => !mapOpen && setSheetH(Math.round(e.nativeEvent.layout.height))}
+      >
+        <View {...sheetPan.panHandlers}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={mapOpen ? 'Show your places' : 'Open the map'}
+            onPress={() => openMap(!mapOpen)}
+            hitSlop={10}
+            style={{ alignSelf: 'stretch', alignItems: 'center', paddingBottom: 8 }}
+          >
+            <View style={[s.grabber, { marginBottom: 4 }]} />
+          </Pressable>
           <Pressable accessibilityRole="search" onPress={onSearch} style={s.search}>
             <Ionicons name="search" size={20} color={C.sub} />
             <Text style={{ color: C.sub, fontSize: 17 }}>Where to?</Text>
           </Pressable>
+        </View>
+        {mapOpen ? null : (
+        <ScrollView contentContainerStyle={{ gap: 16, paddingTop: 16, paddingBottom: 8 }} showsVerticalScrollIndicator={false}>
 
           <View style={{ gap: 10 }}>
             <SectionLabel>Your places</SectionLabel>
@@ -190,6 +255,19 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
               </Pressable>
             </ScrollView>
           </View>
+
+          {isMusicAvailable ? (
+            <View style={{ gap: 8 }}>
+              <SectionLabel>Music</SectionLabel>
+              <MiniPlayer
+                state={music.state}
+                playlist={settings.playlistName}
+                onControl={music.control}
+                onStart={() => music.play(settings.playlistName)}
+                onOpen={onMusic}
+              />
+            </View>
+          ) : null}
 
           <View style={{ gap: 8 }}>
             <SectionLabel>Alerts near you</SectionLabel>
@@ -246,6 +324,7 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
             </Pressable>
           ) : null}
         </ScrollView>
+        )}
       </View>
     </View>
   );
@@ -264,7 +343,7 @@ const s = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    height: '44%',
+    height: '56%',
     backgroundColor: C.bg,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,

@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
-import React, { useState } from 'react';
-import { View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { Weather } from './modules/commute-route';
 import TabBar, { Tab, useTabBarHeight } from './src/components/TabBar';
@@ -20,71 +20,180 @@ import { C } from './src/theme';
 import type { Place } from './src/types';
 import UpdateGate from './src/UpdateGate';
 
-/** Full-screen pages that open on top of the tabs. */
-type Overlay =
+/** Full-screen pages that open on top of the tabs. They stack, so closing one shows the one under it. */
+export type Overlay =
   | { name: 'search' }
   | { name: 'weather'; current: Weather | null }
   | { name: 'trip'; place: Place }
+  | { name: 'music' }
   | { name: 'setup' }
-  | { name: 'editPlace'; placeId: string | null; backToSetup: boolean }
+  | { name: 'editPlace'; placeId: string | null }
   | { name: 'fuelLog'; vehicleId: string }
   | { name: 'vehicle'; vehicleId: string | null };
 
+export type Nav = {
+  open: (p: Overlay) => void;
+  back: () => void;
+  /** Swap the top page for another (search → trip). */
+  replace: (p: Overlay) => void;
+};
+
 function Router() {
   const { ready } = useSettings();
-  const [tab, setTab] = useState<Tab>('news');
-  const [overlay, setOverlay] = useState<Overlay | null>(null);
+  const [tab, setTab] = useState<Tab>('drive');
+  const [pages, setPages] = useState<Overlay[]>([]);
   const tabBarHeight = useTabBarHeight();
-  const close = () => setOverlay(null);
+
+  const nav: Nav = {
+    open: useCallback((p: Overlay) => setPages((s) => [...s, p]), []),
+    back: useCallback(() => setPages((s) => s.slice(0, -1)), []),
+    replace: useCallback((p: Overlay) => setPages((s) => [...s.slice(0, -1), p]), []),
+  };
 
   if (!ready) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
 
-  if (overlay) {
-    switch (overlay.name) {
-      case 'trip':
-        return <TripScreen key={overlay.place.id} place={overlay.place} onDone={close} />;
-      case 'search':
-        return <SearchScreen onCancel={close} onGo={(place) => setOverlay({ name: 'trip', place })} />;
-      case 'weather':
-        return <WeatherScreen initial={overlay.current} onBack={close} />;
-      case 'setup':
-        return <SetupScreen onBack={close} onEditPlace={(placeId) => setOverlay({ name: 'editPlace', placeId, backToSetup: true })} />;
-      case 'editPlace':
-        return <PlaceEditor placeId={overlay.placeId} onClose={() => setOverlay(overlay.backToSetup ? { name: 'setup' } : null)} />;
-      case 'fuelLog':
-        return <FuelLogScreen vehicleId={overlay.vehicleId} onClose={close} />;
-      case 'vehicle':
-        return <VehicleEditor vehicleId={overlay.vehicleId} onClose={close} />;
-    }
-  }
-
-  const openSetup = () => setOverlay({ name: 'setup' });
-
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
-      {tab === 'news' ? (
-        <NewsScreen bottomInset={tabBarHeight} onSetup={openSetup} onShowAlerts={() => setTab('drive')} />
-      ) : tab === 'drive' ? (
-        <HomeScreen
-          bottomInset={tabBarHeight}
-          onStart={(place) => setOverlay({ name: 'trip', place })}
-          onWeather={(current) => setOverlay({ name: 'weather', current })}
-          onSearch={() => setOverlay({ name: 'search' })}
-          onSetup={openSetup}
-          onAddPlace={() => setOverlay({ name: 'editPlace', placeId: null, backToSetup: false })}
-        />
-      ) : tab === 'music' ? (
-        <MusicScreen bottomInset={tabBarHeight} onSetup={openSetup} />
-      ) : (
-        <FuelScreen
-          bottomInset={tabBarHeight}
-          onSetup={openSetup}
-          onLog={(vehicleId) => setOverlay({ name: 'fuelLog', vehicleId })}
-          onEditVehicle={(vehicleId) => setOverlay({ name: 'vehicle', vehicleId })}
-        />
-      )}
-      <TabBar tab={tab} onChange={setTab} />
+      <TabPager tab={tab} onTab={setTab} nav={nav} bottomInset={tabBarHeight} covered={pages.length > 0} />
+      {/* Every open page stays mounted, so a trip keeps going while its music page is open. */}
+      {pages.map((p, i) => (
+        <View key={`${i}-${p.name}`} style={[StyleSheet.absoluteFill, { backgroundColor: C.bg }]}>
+          {renderPage(p, nav)}
+        </View>
+      ))}
     </View>
+  );
+}
+
+function renderPage(page: Overlay, nav: Nav) {
+  switch (page.name) {
+    case 'trip':
+      return <TripScreen key={page.place.id} place={page.place} onDone={nav.back} onMusic={() => nav.open({ name: 'music' })} />;
+    case 'search':
+      return <SearchScreen onCancel={nav.back} onGo={(place) => nav.replace({ name: 'trip', place })} />;
+    case 'weather':
+      return <WeatherScreen initial={page.current} onBack={nav.back} />;
+    case 'music':
+      return <MusicScreen onClose={nav.back} />;
+    case 'setup':
+      return (
+        <SetupScreen
+          onBack={nav.back}
+          onEditPlace={(placeId) => nav.open({ name: 'editPlace', placeId })}
+          onMusic={() => nav.open({ name: 'music' })}
+        />
+      );
+    case 'editPlace':
+      return <PlaceEditor placeId={page.placeId} onClose={nav.back} />;
+    case 'fuelLog':
+      return <FuelLogScreen vehicleId={page.vehicleId} onClose={nav.back} />;
+    case 'vehicle':
+      return <VehicleEditor vehicleId={page.vehicleId} onClose={nav.back} />;
+  }
+}
+
+const ORDER: Tab[] = ['news', 'drive', 'fuel'];
+
+/**
+ * Conditions · Drive · Fuel side by side: swipe between them, or tap the tab bar.
+ * The tab bar follows the swipe. All three stay loaded, so each keeps its place.
+ * Built like Lift's pager, so both apps in the suite feel the same.
+ */
+function TabPager({ tab, onTab, nav, bottomInset, covered }: { tab: Tab; onTab: (t: Tab) => void; nav: Nav; bottomInset: number; covered: boolean }) {
+  const { width } = useWindowDimensions();
+  const ref = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const index = ORDER.indexOf(tab);
+  const shown = useRef(index);
+  // While the Drive map is opened full screen, drags move the map instead of the pages.
+  const [mapOpen, setMapOpen] = useState(false);
+
+  // A tab tap slides to that page.
+  useEffect(() => {
+    if (shown.current !== index) {
+      shown.current = index;
+      ref.current?.scrollTo({ x: index * width, animated: true });
+    }
+  }, [index, width]);
+  // Keep the page lined up if the screen width changes.
+  useEffect(() => {
+    ref.current?.scrollTo({ x: shown.current * width, animated: false });
+  }, [width]);
+
+  // The page you start on is set once. Passing it again on every redraw fought the swipe
+  // and could leave it stuck halfway between two pages (found in Lift).
+  const startOffset = useRef({ x: index * width, y: 0 }).current;
+
+  /** Which page a scroll position is on, and light that tab. */
+  const light = (x: number) => {
+    const i = Math.max(0, Math.min(ORDER.length - 1, Math.round(x / width)));
+    if (i !== shown.current) {
+      shown.current = i;
+      onTab(ORDER[i]);
+    }
+    return i;
+  };
+
+  /** Safety net: if a swipe ever stops between pages, slide to the nearest one. */
+  const snapTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const snap = (x: number) => {
+    clearTimeout(snapTimer.current);
+    snapTimer.current = setTimeout(() => {
+      const i = light(x);
+      if (Math.abs(x - i * width) > 1) ref.current?.scrollTo({ x: i * width, animated: true });
+    }, 120);
+  };
+  useEffect(() => () => clearTimeout(snapTimer.current), []);
+
+  const openSetup = () => nav.open({ name: 'setup' });
+  // Only the page you can see refreshes itself (music polling, mostly).
+  const visible = (t: Tab) => tab === t && !covered;
+
+  return (
+    <>
+      <ScrollView
+        ref={ref}
+        horizontal
+        pagingEnabled
+        bounces={false}
+        scrollEnabled={!(mapOpen && tab === 'drive')}
+        showsHorizontalScrollIndicator={false}
+        directionalLockEnabled
+        keyboardShouldPersistTaps="handled"
+        contentOffset={startOffset}
+        scrollEventThrottle={32}
+        onScroll={(e) => light(e.nativeEvent.contentOffset.x)}
+        onScrollBeginDrag={() => clearTimeout(snapTimer.current)}
+        onScrollEndDrag={(e) => snap(e.nativeEvent.contentOffset.x)}
+        onMomentumScrollBegin={() => clearTimeout(snapTimer.current)}
+        onMomentumScrollEnd={(e) => snap(e.nativeEvent.contentOffset.x)}
+      >
+        <View style={{ width }}>
+          <NewsScreen bottomInset={bottomInset} onSetup={openSetup} onShowAlerts={() => onTab('drive')} />
+        </View>
+        <View style={{ width }}>
+          <HomeScreen
+            bottomInset={bottomInset}
+            active={visible('drive')}
+            onMapOpen={setMapOpen}
+            onStart={(place) => nav.open({ name: 'trip', place })}
+            onWeather={(current) => nav.open({ name: 'weather', current })}
+            onSearch={() => nav.open({ name: 'search' })}
+            onSetup={openSetup}
+            onMusic={() => nav.open({ name: 'music' })}
+            onAddPlace={() => nav.open({ name: 'editPlace', placeId: null })}
+          />
+        </View>
+        <View style={{ width }}>
+          <FuelScreen
+            bottomInset={bottomInset}
+            onSetup={openSetup}
+            onLog={(vehicleId) => nav.open({ name: 'fuelLog', vehicleId })}
+            onEditVehicle={(vehicleId) => nav.open({ name: 'vehicle', vehicleId })}
+          />
+        </View>
+      </ScrollView>
+      <TabBar tab={tab} onChange={onTab} />
+    </>
   );
 }
 
