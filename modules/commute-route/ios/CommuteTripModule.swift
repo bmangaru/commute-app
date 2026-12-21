@@ -1,0 +1,272 @@
+import ActivityKit
+import CoreLocation
+import ExpoModulesCore
+import Foundation
+import MapKit
+
+/// Same shape as TripActivityAttributes in targets/trip-widget/_shared/TripShared.swift.
+/// iOS matches the two by name, so keep them identical.
+@available(iOS 16.1, *)
+struct TripActivityAttributes: ActivityAttributes {
+  struct ContentState: Codable, Hashable {
+    var eta: Date
+    var trafficLabel: String
+    var trafficHex: String
+    var delayMin: Int
+    var textedLine: String
+    var arrived: Bool
+    var arrivedLine: String
+  }
+
+  var destination: String
+  var placeId: String
+}
+
+/// The trip on the Lock Screen (Live Activity), kept up to date by following the drive.
+public class CommuteTripModule: Module {
+  public func definition() -> ModuleDefinition {
+    Name("CommuteTrip")
+
+    /// Fires when you get within your "I'm at a place" distance of the destination.
+    Events("onTripArrived")
+
+    OnCreate {
+      DispatchQueue.main.async {
+        TripTracker.shared.onArrived = { [weak self] in self?.sendEvent("onTripArrived", [:]) }
+      }
+    }
+
+    /// Starts the card and following the drive. Call it from Start, while Commute is on screen:
+    /// that's what lets iOS keep the location coming in the background with only "While Using".
+    AsyncFunction("start") { (cfg: [String: Any]) in
+      TripTracker.shared.start(cfg)
+    }.runOnQueue(.main)
+
+    /// Changes the "Texted Mom & Dad…" line (a text sent from the trip screen).
+    AsyncFunction("setTexted") { (line: String) in
+      TripTracker.shared.setTexted(line)
+    }.runOnQueue(.main)
+
+    /// Ends the card and stops following the drive.
+    AsyncFunction("end") { () in
+      TripTracker.shared.end()
+    }.runOnQueue(.main)
+
+    /// The arrival text waiting to be sent, and whether you've arrived.
+    Function("read") { () -> [String: Any] in
+      let store = UserDefaults(suiteName: "group.com.brianmangaru.music") ?? .standard
+      return [
+        "arrivedMessage": store.string(forKey: "commute.trip.arrivedMessage") ?? "",
+        "arrived": store.bool(forKey: "commute.trip.arrived"),
+      ]
+    }
+
+    Function("isEnabled") { () -> Bool in
+      if #available(iOS 16.2, *) { return ActivityAuthorizationInfo().areActivitiesEnabled }
+      return false
+    }
+  }
+}
+
+/// Follows one trip at a time. Runs on the main thread.
+final class TripTracker: NSObject, CLLocationManagerDelegate {
+  static let shared = TripTracker()
+
+  var onArrived: (() -> Void)?
+
+  private let store = UserDefaults(suiteName: "group.com.brianmangaru.music") ?? .standard
+  private let manager = CLLocationManager()
+  private var destination: CLLocation?
+  private var radiusMeters: Double = 1609
+  private var deadline = Date.distantFuture
+  private var lastRefresh = Date.distantPast
+  private var refreshing = false
+  private var destinationName = ""
+  private var placeId = ""
+  private var state: [String: Any] = [:]
+
+  override init() {
+    super.init()
+    manager.delegate = self
+    manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+    manager.distanceFilter = 30
+    manager.activityType = .automotiveNavigation
+    manager.pausesLocationUpdatesAutomatically = false
+  }
+
+  // MARK: Start, update, end
+
+  func start(_ cfg: [String: Any]) {
+    end()
+    let num = { (k: String) in (cfg[k] as? NSNumber)?.doubleValue }
+    guard let lat = num("latitude"), let lng = num("longitude") else { return }
+    destination = CLLocation(latitude: lat, longitude: lng)
+    radiusMeters = max(0.1, num("radiusMiles") ?? 1) * 1609.34
+    destinationName = cfg["destination"] as? String ?? "Trip"
+    placeId = cfg["placeId"] as? String ?? ""
+    let eta = Date(timeIntervalSince1970: (num("etaMs") ?? Date().timeIntervalSince1970 * 1000) / 1000)
+    state = [
+      "eta": eta,
+      "trafficLabel": cfg["trafficLabel"] as? String ?? "",
+      "trafficHex": cfg["trafficHex"] as? String ?? "#5FD47E",
+      "delayMin": Int(num("delayMin") ?? 0),
+      "textedLine": cfg["textedLine"] as? String ?? "Not texted yet",
+      "arrived": false,
+      "arrivedLine": cfg["arrivedLine"] as? String ?? "",
+    ]
+    store.set(cfg["arrivedMessage"] as? String ?? "", forKey: "commute.trip.arrivedMessage")
+    store.set(false, forKey: "commute.trip.arrived")
+    // Safety stop: 3 hours after Start, or 30 minutes past the arrival time, whichever is first.
+    deadline = min(Date().addingTimeInterval(3 * 3600), eta.addingTimeInterval(30 * 60))
+    lastRefresh = Date()
+
+    if #available(iOS 16.2, *), ActivityAuthorizationInfo().areActivitiesEnabled {
+      _ = try? Activity.request(
+        attributes: TripActivityAttributes(destination: destinationName, placeId: placeId),
+        content: ActivityContent(state: content(), staleDate: deadline),
+        pushType: nil
+      )
+    }
+
+    // Keep the location coming while Waze is in front. Allowed with "While Using" because it
+    // starts now, from the open app; iOS shows the blue location pill the whole time.
+    let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] ?? []
+    if modes.contains("location") {
+      manager.allowsBackgroundLocationUpdates = true
+      manager.showsBackgroundLocationIndicator = true
+    }
+    manager.startUpdatingLocation()
+    DispatchQueue.main.asyncAfter(deadline: .now() + deadline.timeIntervalSinceNow + 1) { [weak self] in
+      guard let self = self, Date() >= self.deadline else { return }
+      self.end()
+    }
+  }
+
+  func setTexted(_ line: String) {
+    state["textedLine"] = line
+    push()
+  }
+
+  func end() {
+    stopFollowing()
+    deadline = .distantFuture
+    store.set(false, forKey: "commute.trip.arrived")
+    if #available(iOS 16.2, *) {
+      for activity in Activity<TripActivityAttributes>.activities {
+        Task { await activity.end(nil, dismissalPolicy: .immediate) }
+      }
+    }
+  }
+
+  // MARK: Following the drive
+
+  func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+    guard let loc = locations.last, loc.horizontalAccuracy >= 0, let dest = destination else { return }
+    if Date() >= deadline {
+      end()
+      return
+    }
+    // 1. Arrived: within your "I'm at a place" distance.
+    if loc.distance(from: dest) <= radiusMeters {
+      arrive()
+      return
+    }
+    // 2. Arrival time and traffic, at most every 2 minutes.
+    if !refreshing, Date().timeIntervalSince(lastRefresh) >= 120 {
+      refresh(from: loc.coordinate, to: dest.coordinate)
+    }
+  }
+
+  func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
+
+  private func arrive() {
+    stopFollowing()
+    state["arrived"] = true
+    store.set(true, forKey: "commute.trip.arrived")
+    // The card stays 15 minutes for the arrival text, then goes away by itself.
+    if #available(iOS 16.2, *) {
+      let c = content()
+      for activity in Activity<TripActivityAttributes>.activities {
+        Task { await activity.end(ActivityContent(state: c, staleDate: nil), dismissalPolicy: .after(Date().addingTimeInterval(15 * 60))) }
+      }
+    }
+    onArrived?()
+  }
+
+  private func refresh(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D) {
+    refreshing = true
+    lastRefresh = Date()
+    Task { @MainActor in
+      defer { self.refreshing = false }
+      // No signal? Keep the old time; the countdown keeps running on its own.
+      guard let now = try? await Self.route(from: from, to: to, departing: Date()) else { return }
+      let seconds = now.expectedTravelTime
+      let eta = Date().addingTimeInterval(seconds)
+      self.state["eta"] = eta
+      self.deadline = min(self.deadline, eta.addingTimeInterval(30 * 60))
+      // Same trip at 3 AM ≈ no traffic. The difference is the delay (same rule as the app).
+      if let quiet = try? await Self.route(from: from, to: to, departing: Self.nextQuietTime()) {
+        let typical = quiet.expectedTravelTime
+        let delay = max(0, Int(((seconds - typical) / 60).rounded()))
+        let ratio = seconds / max(1, typical)
+        let (label, hex): (String, String) =
+          ratio < 1.1 || delay < 3 ? ("Light", "#5FD47E") : ratio < 1.3 ? ("Moderate", "#FFE08A") : ("Heavy", "#FF8A80")
+        self.state["trafficLabel"] = label
+        self.state["trafficHex"] = hex
+        self.state["delayMin"] = delay
+      }
+      self.push()
+    }
+  }
+
+  private func stopFollowing() {
+    manager.stopUpdatingLocation()
+    manager.allowsBackgroundLocationUpdates = false
+  }
+
+  // MARK: The card
+
+  @available(iOS 16.1, *)
+  private func content() -> TripActivityAttributes.ContentState {
+    TripActivityAttributes.ContentState(
+      eta: state["eta"] as? Date ?? Date(),
+      trafficLabel: state["trafficLabel"] as? String ?? "",
+      trafficHex: state["trafficHex"] as? String ?? "#5FD47E",
+      delayMin: state["delayMin"] as? Int ?? 0,
+      textedLine: state["textedLine"] as? String ?? "",
+      arrived: state["arrived"] as? Bool ?? false,
+      arrivedLine: state["arrivedLine"] as? String ?? ""
+    )
+  }
+
+  private func push() {
+    guard #available(iOS 16.2, *) else { return }
+    let c = content()
+    let stale = deadline == .distantFuture ? nil : deadline
+    for activity in Activity<TripActivityAttributes>.activities where activity.activityState == .active {
+      Task { await activity.update(ActivityContent(state: c, staleDate: stale)) }
+    }
+  }
+
+  // MARK: Routes (same as CommuteRouteModule)
+
+  private static func route(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D, departing: Date) async throws -> MKRoute {
+    let request = MKDirections.Request()
+    request.source = MKMapItem(placemark: MKPlacemark(coordinate: from))
+    request.destination = MKMapItem(placemark: MKPlacemark(coordinate: to))
+    request.transportType = .automobile
+    request.departureDate = departing
+    let response = try await MKDirections(request: request).calculate()
+    guard let route = response.routes.first else { throw NSError(domain: "CommuteTrip", code: 1) }
+    return route
+  }
+
+  /// The next 3 AM, when the roads are empty.
+  private static func nextQuietTime() -> Date {
+    let cal = Calendar.current
+    var c = cal.dateComponents([.year, .month, .day], from: Date())
+    c.hour = 3
+    let today = cal.date(from: c) ?? Date()
+    return today > Date() ? today : cal.date(byAdding: .day, value: 1, to: today) ?? today
+  }
+}
