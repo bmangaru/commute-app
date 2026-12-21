@@ -14,6 +14,7 @@ import {
 } from '../../modules/commute-route';
 import { arrivalTime, arrivedText, ensureCoords, leavingText, onMyWayText, openUrl, sendCheckIn, trafficLevel, wazeUrl } from '../actions';
 import { ALERT_STYLE, alertsOnRoute, getNearbyAlerts, RoadAlert, sortByDistance } from '../alerts';
+import { endTripCard, readTripCard, setTripTexted, startTripCard } from '../../modules/commute-trip';
 import { MiniPlayer } from '../components/NowPlaying';
 import { s as ui } from '../components/ui';
 import { coordsOf, formatDuration, getHere, milesBetween, nearPlace } from '../geo';
@@ -99,9 +100,13 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
     }));
   };
   const endTrip = () => {
+    endTripCard();
     recordMiles(arrived ? 0 : route?.meters ?? null);
     onDone();
   };
+
+  // Leaving the trip screen any way at all ends the Lock Screen card.
+  useEffect(() => () => endTripCard(), []);
 
   // ---- Load the summary: location, route, weather, alerts ----
   useEffect(() => {
@@ -240,8 +245,14 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
     return onMyWayText(place);
   };
   const textNow = async () => {
-    const r = await sendCheckIn(settings.contacts, guessMessage());
-    if (r === 'sent') haptic.success();
+    const message = guessMessage();
+    const r = await sendCheckIn(settings.contacts, message);
+    if (r === 'sent') {
+      haptic.success();
+      // The Lock Screen card: an arrival text finishes it; any other text updates its line.
+      if (arrived || readTripCard()?.arrived) endTripCard();
+      else setTripTexted(`Texted ${names || 'them'}: “${message}”`);
+    }
     setTextStatus(r === 'sent' ? 'sent' : r === 'cancelled' ? 'cancelled' : 'failed');
   };
 
@@ -275,12 +286,33 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
       await music.play(settings.playlistName);
     }
     // 2. Text. Waits until you send or cancel the Messages sheet.
+    let startTexted = false;
     if (prefs.text) {
       const r = await sendCheckIn(settings.contacts, startMessage);
       if (r === 'sent') haptic.success();
+      startTexted = r === 'sent';
       setTextStatus(r === 'sent' ? 'sent' : r === 'cancelled' ? 'cancelled' : 'failed');
     }
-    // 3. Waze, or stay here on the map.
+    // 3. The trip on the Lock Screen: arrival time, traffic, and the arrival text once you're there.
+    if (dest) {
+      const t = route ? trafficLevel(route.seconds, route.typicalSeconds) : null;
+      const arriveMsg = arrivedText(place);
+      startTripCard({
+        latitude: dest.latitude,
+        longitude: dest.longitude,
+        destination: place.name,
+        placeId: place.id,
+        radiusMiles: settings.radiusMiles,
+        etaMs: Date.now() + (route?.seconds ?? 0) * 1000,
+        trafficLabel: t?.label ?? 'On the way',
+        trafficHex: t?.color ?? '#5AA9FF',
+        delayMin: t?.delayMin ?? 0,
+        textedLine: startTexted ? `Texted ${names || 'them'}: “${startMessage}”` : 'Not texted yet',
+        arrivedLine: `Tap to text ${names || 'someone'}: “${arriveMsg}”`,
+        arrivedMessage: arriveMsg,
+      });
+    }
+    // 4. Waze, or stay here on the map.
     if (prefs.nav === 'waze') await openUrl(wazeUrl(place));
   };
 
