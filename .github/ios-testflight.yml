@@ -1,0 +1,59 @@
+# Builds Commute on GitHub's own Mac and sends it to TestFlight.
+# Free for this public repo, so there's no monthly build limit.
+# Start it from GitHub: Actions › "iOS build → TestFlight" › Run workflow.
+#
+# Needs one secret (repo Settings › Secrets and variables › Actions):
+#   EXPO_TOKEN: an access token from expo.dev (Account settings › Access tokens).
+#   It lets the build use the Apple certificates already stored with Expo.
+
+name: iOS build → TestFlight
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ios-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Use the newest Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Expo tools
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install packages
+        run: npm ci
+
+      - name: Build the app (on this Mac, not Expo's servers)
+        run: eas build --platform ios --profile production --local --non-interactive --output "$RUNNER_TEMP/Commute.ipa"
+
+      - name: Send to TestFlight
+        run: eas submit --platform ios --profile production --path "$RUNNER_TEMP/Commute.ipa" --non-interactive
+
+      - name: Keep a copy of the app file
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Commute-ipa
+          path: ${{ runner.temp }}/Commute.ipa
+          if-no-files-found: ignore
+          retention-days: 7
