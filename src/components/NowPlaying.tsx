@@ -74,6 +74,41 @@ export default function NowPlaying({ state, playlist, onControl, onStart, big = 
   );
 }
 
+/** One slim row for while you drive: cover, song, play/pause and skip. */
+export function MiniPlayer({ state, playlist, onControl, onStart }: Omit<Props, 'big'>) {
+  const has = !!state?.title;
+  return (
+    <View style={[st.card, { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }]}>
+      {state?.artwork ? (
+        <Image source={{ uri: state.artwork }} style={{ width: 40, height: 40, borderRadius: 8 }} />
+      ) : (
+        <View style={[st.art, { width: 40, height: 40, borderRadius: 8 }]}>
+          <Ionicons name="musical-notes" size={18} color={C.purple} />
+        </View>
+      )}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={st.title} numberOfLines={1}>
+          {has ? state!.title : `Your "${playlist}" playlist`}
+        </Text>
+        <Text style={st.artist} numberOfLines={1}>
+          {has ? state!.artist || ' ' : 'Not playing'}
+        </Text>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={state?.isPlaying ? 'Pause' : 'Play'}
+        onPress={() => (has ? onControl(state!.isPlaying ? 'pause' : 'resume') : onStart())}
+        style={st.small}
+      >
+        <Ionicons name={state?.isPlaying ? 'pause' : 'play'} size={26} color={C.text} />
+      </Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Next song" onPress={() => onControl('next')} disabled={!has} style={st.small}>
+        <Ionicons name="play-skip-forward" size={24} color={has ? C.text : '#4A5260'} />
+      </Pressable>
+    </View>
+  );
+}
+
 const st = StyleSheet.create({
   card: { backgroundColor: C.card, borderRadius: 18, padding: 14, gap: 12 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },

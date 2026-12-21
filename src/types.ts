@@ -19,10 +19,11 @@ export interface Place {
   prefs?: TripPrefs;
 }
 
-/** 'none' = just watch the map in Commute. */
-export type NavChoice = 'waze' | 'apple' | 'none';
+/** 'none' = Map only: follow the drive in Commute. ('apple' may still be in old saved choices; it's read as Waze.) */
+export type NavChoice = 'waze' | 'none';
 
 export interface TripPrefs {
+  /** Text Mom & Dad when you tap Start (Messages opens; you tap Send). */
   text: boolean;
   music: boolean;
   nav: NavChoice;
@@ -33,8 +34,6 @@ export interface Contact {
   name: string;
   phone: string;
 }
-
-export type NavApp = 'waze' | 'apple';
 
 /** Where road alerts come from. '511ny' gets added once the API key is approved. */
 export type AlertsSource = 'off' | 'sample';
@@ -48,12 +47,10 @@ export interface Settings {
   radiusMiles: number;
   /** Choices for searched places and saved places you haven't driven to yet. */
   tripDefaults: TripPrefs;
-  musicUrl: string;
-  /** 'library' = play a playlist from this iPhone inside Commute; 'link' = open musicUrl. */
-  musicSource: MusicSource;
+  /** Playlist on this iPhone that Commute plays. */
   playlistName: string;
-  groupUrl: string;
-  navApp: NavApp;
+  /** The driving screen's music player is swiped down to a slim bar. */
+  playerCollapsed?: boolean;
   /** Fuel tab */
   vehicles: Vehicle[];
   fillUps: FillUp[];
@@ -83,4 +80,3 @@ export interface FillUp {
   gallons: number;
 }
 
-export type MusicSource = 'library' | 'link';

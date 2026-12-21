@@ -6,7 +6,6 @@ import { isRouteAvailable } from '../../modules/commute-route';
 import { Card, Chip, Divider, Field, IconButton, PlaceBadge, SectionLabel, s as ui } from '../components/ui';
 import { newId, useSettings } from '../storage';
 import { C } from '../theme';
-import type { NavApp } from '../types';
 
 const RADII = [0.5, 1, 2, 5];
 
@@ -104,18 +103,6 @@ export default function SetupScreen({ onBack, onEditPlace }: { onBack: () => voi
             ))}
           </View>
 
-          <SectionLabel>Directions</SectionLabel>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            {(['waze', 'apple'] as NavApp[]).map((app) => (
-              <Chip
-                key={app}
-                label={app === 'waze' ? 'Waze' : 'Apple Maps'}
-                selected={settings.navApp === app}
-                onPress={() => update((s) => ({ ...s, navApp: app }))}
-              />
-            ))}
-          </View>
-
           <SectionLabel>Road alerts</SectionLabel>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Chip label="Off" selected={settings.alertsSource === 'off'} onPress={() => update((s) => ({ ...s, alertsSource: 'off' }))} />
@@ -130,42 +117,14 @@ export default function SetupScreen({ onBack, onEditPlace }: { onBack: () => voi
           </Text>
 
           <SectionLabel>Music</SectionLabel>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <Chip label="My iPhone's music" selected={settings.musicSource === 'library'} onPress={() => update((s) => ({ ...s, musicSource: 'library' }))} />
-            <Chip label="A link (Spotify…)" selected={settings.musicSource === 'link'} onPress={() => update((s) => ({ ...s, musicSource: 'link' }))} />
-          </View>
-          {settings.musicSource === 'library' ? (
-            <Field
-              label="Playlist name"
-              value={settings.playlistName}
-              onChangeText={(v) => update((s) => ({ ...s, playlistName: v }))}
-              placeholder="lofi"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-          ) : null}
-
-          <SectionLabel>Links</SectionLabel>
-          <View style={{ gap: 12 }}>
-            <Field
-              label="Music (Spotify or Apple Music link)"
-              value={settings.musicUrl}
-              onChangeText={(v) => update((s) => ({ ...s, musicUrl: v }))}
-              placeholder="https://open.spotify.com/playlist/…"
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-            />
-            <Field
-              label="Traffic group"
-              value={settings.groupUrl}
-              onChangeText={(v) => update((s) => ({ ...s, groupUrl: v }))}
-              placeholder="https://www.facebook.com/groups/…"
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-            />
-          </View>
+          <Field
+            label="Playlist on this iPhone"
+            value={settings.playlistName}
+            onChangeText={(v) => update((s) => ({ ...s, playlistName: v }))}
+            placeholder="lofi"
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
 
           <Text style={[ui.rowSub, { marginHorizontal: 4, marginTop: 8 }]}>
             Drive times, place search and weather: {isRouteAvailable ? 'Apple Maps & Apple Weather' : 'only in your TestFlight build, not Expo Go'}

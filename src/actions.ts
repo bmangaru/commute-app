@@ -2,7 +2,7 @@ import * as SMS from 'expo-sms';
 import { Linking } from 'react-native';
 import { searchPlaces } from '../modules/commute-route';
 import { coordsOf, geocode } from './geo';
-import type { Contact, LatLng, NavApp, Place, Settings } from './types';
+import type { Contact, LatLng, Place, Settings } from './types';
 
 /**
  * Returns the place's coordinates, looking them up (and saving the result) if needed.
@@ -83,18 +83,10 @@ export function trafficLevel(seconds: number, typicalSeconds?: number) {
   return { label: 'Heavy', color: '#FF8A80', delayMin };
 }
 
-export function navAppName(app: NavApp) {
-  return app === 'waze' ? 'Waze' : 'Apple Maps';
-}
-
-export function navigationUrl(place: Place, app: NavApp): string {
+/** Opens Waze with directions to the place. */
+export function wazeUrl(place: Place): string {
   const c = coordsOf(place);
-  const q = encodeURIComponent(place.address || place.name);
-  if (app === 'waze') {
-    return c
-      ? `https://waze.com/ul?ll=${c.latitude},${c.longitude}&navigate=yes`
-      : `https://waze.com/ul?q=${q}&navigate=yes`;
-  }
-  const dest = c ? `${c.latitude},${c.longitude}` : q;
-  return `http://maps.apple.com/?daddr=${dest}&dirflg=d`;
+  return c
+    ? `https://waze.com/ul?ll=${c.latitude},${c.longitude}&navigate=yes`
+    : `https://waze.com/ul?q=${encodeURIComponent(place.address || place.name)}&navigate=yes`;
 }

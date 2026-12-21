@@ -192,14 +192,7 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
           </View>
 
           <View style={{ gap: 8 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
-              <SectionLabel>Alerts near you</SectionLabel>
-              {settings.groupUrl ? (
-                <Pressable onPress={() => Linking.openURL(settings.groupUrl).catch(() => {})} hitSlop={8}>
-                  <Text style={{ color: C.blue, fontSize: 13, fontWeight: '600', marginRight: 4 }}>See group</Text>
-                </Pressable>
-              ) : null}
-            </View>
+            <SectionLabel>Alerts near you</SectionLabel>
             <Card>
               {!alertsOn ? (
                 <View style={ui.row}>

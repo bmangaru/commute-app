@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { PanResponder, Pressable, ScrollView, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -12,9 +12,9 @@ import {
   musicAuthorize,
   Weather,
 } from '../../modules/commute-route';
-import { arrivalTime, arrivedText, ensureCoords, leavingText, navAppName, navigationUrl, onMyWayText, openUrl, sendCheckIn, trafficLevel } from '../actions';
+import { arrivalTime, arrivedText, ensureCoords, leavingText, onMyWayText, openUrl, sendCheckIn, trafficLevel, wazeUrl } from '../actions';
 import { ALERT_STYLE, alertsOnRoute, getNearbyAlerts, RoadAlert, sortByDistance } from '../alerts';
-import NowPlaying from '../components/NowPlaying';
+import NowPlaying, { MiniPlayer } from '../components/NowPlaying';
 import { Divider, SectionLabel, s as ui } from '../components/ui';
 import { coordsOf, formatDuration, getHere, milesBetween, nearPlace } from '../geo';
 import { useMusic } from '../music';
@@ -26,7 +26,14 @@ import { getHazards, HAZARD_INFO, prettyCondition } from '../weather';
 const REFRESH_MS = 2 * 60 * 1000;
 const ARRIVED_MILES = 0.12; // about 200 m: you're in the parking lot
 const TRAIL_STEP_METERS = 10;
-const LEAVE_MILES = 0.5; // within this of where you started, the text guess is "I'm leaving …"
+const LEAVE_MILES = 0.5;
+// Driving camera, like Waze: the road ahead points up, tilted, close in.
+const DRIVE_PITCH = 55;
+const DRIVE_ALTITUDE = 550;
+// Where your dot sits between the top card and the bottom panel (0 = top, 1 = bottom).
+const DOT_POSITION = 0.72;
+// Faster than this (m/s, about 6 mph), the GPS direction of travel is trusted.
+const MOVING_SPEED = 2.5; // within this of where you started, the text guess is "I'm leaving …"
 
 type Phase = 'summary' | 'driving';
 type TextStatus = 'none' | 'sent' | 'cancelled' | 'failed';
@@ -37,7 +44,15 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
   const saved = settings.places.find((p) => p.id === start.id);
   const place = saved ?? start;
 
-  const [prefs, setPrefs] = useState<TripPrefs>(place.prefs ?? settings.tripDefaults);
+  const [prefs, setPrefs] = useState<TripPrefs>(() => {
+    const p = place.prefs ?? settings.tripDefaults;
+    // Apple Maps was removed: an old saved choice opens Waze.
+    return { ...p, nav: p.nav === 'none' ? 'none' : 'waze' };
+  });
+  const { height: screenH } = useWindowDimensions();
+  const [panelH, setPanelH] = useState(260);
+  const headingRef = useRef<number | null>(null);
+  const routeRef = useRef<DriveRoute | null>(null);
   const [phase, setPhase] = useState<Phase>('summary');
   const [here, setHere] = useState<LatLng | null>(null);
   const [dest, setDest] = useState<LatLng | null>(coordsOf(place));
@@ -48,7 +63,7 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
   const [textStatus, setTextStatus] = useState<TextStatus>('none');
   // Where you were when you tapped Start: decides which place you're leaving.
   const [startPoint, setStartPoint] = useState<LatLng | null>(null);
-  const music = useMusic(phase === 'driving' && settings.musicSource === 'library' && isMusicAvailable);
+  const music = useMusic(phase === 'driving' && isMusicAvailable);
   const [arrived, setArrived] = useState(false);
   // Where you've actually driven (drawn gray) and whether the map follows you.
   const [trail, setTrail] = useState<LatLng[]>([]);
@@ -60,7 +75,6 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
   const arrivedAt = useRef<number | null>(null);
 
   const mapRef = useRef<MapView>(null);
-  const pendingNav = useRef<'waze' | 'apple' | null>(null);
   const startMeters = useRef<number | null>(null);
   const milesRecorded = useRef(false);
 
@@ -85,7 +99,6 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
     recordMiles(arrived ? 0 : route?.meters ?? null);
     onDone();
   };
-  const leftApp = useRef(false);
 
   // ---- Load the summary: location, route, weather, alerts ----
   useEffect(() => {
@@ -123,10 +136,24 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
     recordMiles(0);
   };
 
+  useEffect(() => {
+    routeRef.current = route;
+  }, [route]);
+
+  /**
+   * Which way the map should face. Moving: your GPS direction of travel. Stopped (at home,
+   * at a light): the direction your route goes from here, so the map never spins or snaps north.
+   */
+  const headingFor = (me: LatLng, gpsHeading?: number | null, speed?: number | null) => {
+    if (gpsHeading != null && gpsHeading >= 0 && (speed ?? 0) > MOVING_SPEED) return gpsHeading;
+    return routeBearing(routeRef.current?.coordinates ?? [], me) ?? headingRef.current;
+  };
+
   const followCamera = (p: LatLng, heading?: number | null) => {
+    if (heading != null) headingRef.current = heading;
     mapRef.current?.animateCamera(
-      { center: p, pitch: 45, altitude: 900, zoom: 17, ...(heading != null && heading >= 0 ? { heading } : {}) },
-      { duration: 700 },
+      { center: p, pitch: DRIVE_PITCH, altitude: DRIVE_ALTITUDE, zoom: 17.5, heading: headingRef.current ?? 0 },
+      { duration: 900 },
     );
   };
 
@@ -151,7 +178,7 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
             }
             return [...t, me];
           });
-          if (followRef.current) followCamera(me, loc.coords.heading);
+          if (followRef.current) followCamera(me, headingFor(me, loc.coords.heading, loc.coords.speed));
           if (milesBetween(me, dest) <= ARRIVED_MILES) arrive();
         },
       );
@@ -185,20 +212,6 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arrived]);
 
-  // ---- If music opened first, open directions once you come back ----
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (next) => {
-      if (!pendingNav.current) return;
-      if (next === 'background') leftApp.current = true;
-      if (next === 'active' && leftApp.current) {
-        const app = pendingNav.current;
-        pendingNav.current = null;
-        openUrl(navigationUrl(place, app));
-      }
-    });
-    return () => sub.remove();
-  }, [place]);
-
   // ---- Fit the whole route on the summary map ----
   useEffect(() => {
     if (phase !== 'summary') return;
@@ -222,13 +235,12 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
     setTextStatus(r === 'sent' ? 'sent' : r === 'cancelled' ? 'cancelled' : 'failed');
   };
 
-  // Music: your library playlist plays right here; a link opens another app.
-  const musicLib = settings.musicSource === 'library' && isMusicAvailable;
-  const hasMusic = musicLib || !!settings.musicUrl.trim();
+  // The message the Text switch sends when you tap Start.
+  const startMessage = origin ? leavingText(origin) : onMyWayText(place);
+  const names = settings.contacts.filter((c) => c.phone.trim()).map((c) => c.name.trim() || c.phone).join(' & ');
   const traffic = route ? trafficLevel(route.seconds, route.typicalSeconds) : null;
   const routeAlerts = sortByDistance(alertsOnRoute(alerts, route?.coordinates ?? []), here);
   const hazard = weather ? getHazards(weather)[0] : undefined;
-  const directionsApp: 'waze' | 'apple' = prefs.nav === 'none' ? settings.navApp : prefs.nav;
 
   const startTrip = async () => {
     // Remember the choices for next time.
@@ -242,40 +254,59 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
     if (here) {
       hereRef.current = here;
       setTrail([here]);
-      followCamera(here);
+      // Face the way the route goes from the start, before you've even moved.
+      followCamera(here, headingFor(here));
     }
 
-    const wantMusic = prefs.music && hasMusic;
-    if (wantMusic && musicLib) {
-      // Plays inside Commute, so directions can open and the music keeps going.
-      // Asks for music access the first time; play() waits until the song is really playing
-      // before Waze opens, so the switch to Waze can't cut it off.
-      if ((await musicAuthorize()) === 'authorized') await music.play(settings.playlistName);
-      if (prefs.nav !== 'none') await openUrl(navigationUrl(place, prefs.nav));
-    } else if (wantMusic) {
-      await openUrl(settings.musicUrl);
-      if (prefs.nav !== 'none') {
-        pendingNav.current = prefs.nav;
-        leftApp.current = false;
-      }
-    } else if (prefs.nav !== 'none') {
-      await openUrl(navigationUrl(place, prefs.nav));
+    // 1. Music. play() waits until the song is really playing.
+    if (prefs.music && isMusicAvailable && (await musicAuthorize()) === 'authorized') await music.play(settings.playlistName);
+    // 2. Text. Waits until you send or cancel the Messages sheet.
+    if (prefs.text) {
+      const r = await sendCheckIn(settings.contacts, startMessage);
+      setTextStatus(r === 'sent' ? 'sent' : r === 'cancelled' ? 'cancelled' : 'failed');
     }
+    // 3. Waze, or stay here on the map.
+    if (prefs.nav === 'waze') await openUrl(wazeUrl(place));
   };
 
   const startHint = (() => {
-    const wantMusic = prefs.music && hasMusic;
-    if (wantMusic && musicLib) return prefs.nav !== 'none' ? `Starts "${settings.playlistName}" and opens ${navAppName(prefs.nav)}` : `Starts "${settings.playlistName}" and shows the map here`;
-    if (wantMusic && prefs.nav !== 'none') return `Opens your music, then ${navAppName(prefs.nav)} when you come back`;
-    if (wantMusic) return 'Opens your music, then shows the map here';
-    if (prefs.nav !== 'none') return `Opens ${navAppName(prefs.nav)}`;
-    return 'Shows your route here with live drive time';
+    const steps = [
+      prefs.music && isMusicAvailable ? `plays "${settings.playlistName}"` : null,
+      prefs.text ? 'opens Messages' : null,
+      prefs.nav === 'waze' ? 'opens Waze' : 'shows the map here',
+    ].filter(Boolean) as string[];
+    const text = steps.length > 1 ? `${steps.slice(0, -1).join(', ')}, then ${steps[steps.length - 1]}` : steps[0];
+    return text.charAt(0).toUpperCase() + text.slice(1);
   })();
+
+  // Swipe the player down to a slim bar, up to bring it back.
+  const collapsed = !!settings.playerCollapsed;
+  const setCollapsed = (v: boolean) => update((s) => ({ ...s, playerCollapsed: v }));
+  const playerPan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 12 && Math.abs(g.dy) > Math.abs(g.dx),
+      onPanResponderRelease: (_, g) => {
+        if (g.dy > 30) setCollapsedRef.current(true);
+        else if (g.dy < -30) setCollapsedRef.current(false);
+      },
+    }),
+  ).current;
+  const setCollapsedRef = useRef(setCollapsed);
+  setCollapsedRef.current = setCollapsed;
+
+  // Put your dot low on the screen (DOT_POSITION), so most of the map is the road ahead.
+  const cardBottom = insets.top + 8 + 112;
+  const dotY = cardBottom + DOT_POSITION * (screenH - panelH - cardBottom);
+  const drivePadding =
+    phase === 'driving' && !arrived
+      ? { top: Math.max(0, Math.round(2 * dotY - screenH + panelH)), bottom: panelH, left: 0, right: 0 }
+      : undefined;
 
   const map = (
     <MapView
       ref={mapRef}
       style={StyleSheet.absoluteFill}
+      mapPadding={drivePadding}
       showsTraffic
       showsUserLocation
       onPanDrag={() => {
@@ -373,16 +404,16 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
             onPress={() => {
               followRef.current = true;
               setFollow(true);
-              if (here) followCamera(here);
+              if (here) followCamera(here, headingFor(here));
             }}
-            style={[st.recenter, { bottom: insets.bottom + 140 }]}
+            style={[st.recenter, { bottom: panelH + 12 }]}
           >
             <Ionicons name="navigate" size={18} color={C.blue} />
             <Text style={{ color: C.text, fontSize: 14, fontWeight: '600' }}>Re-center</Text>
           </Pressable>
         ) : null}
 
-        <View style={[st.drivePanel, { paddingBottom: insets.bottom + 16 }]}>
+        <View style={[st.drivePanel, { paddingBottom: insets.bottom + 16 }]} onLayout={(e) => setPanelH(Math.round(e.nativeEvent.layout.height))}>
           {next && !arrived ? (
             <View style={st.alertCard}>
               <Ionicons name={ALERT_STYLE[next.kind].icon as any} size={22} color={ALERT_STYLE[next.kind].color} />
@@ -397,8 +428,23 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
               </View>
             </View>
           ) : null}
-          {musicLib && (music.state?.title || prefs.music) && !arrived ? (
-            <NowPlaying state={music.state} playlist={settings.playlistName} onControl={music.control} onStart={() => music.play(settings.playlistName)} />
+          {isMusicAvailable && (music.state?.title || prefs.music) && !arrived ? (
+            <View {...playerPan.panHandlers} style={{ gap: 6 }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={collapsed ? 'Show the full player' : 'Make the player smaller'}
+                onPress={() => setCollapsed(!collapsed)}
+                hitSlop={10}
+                style={st.grabberHit}
+              >
+                <View style={st.grabber} />
+              </Pressable>
+              {collapsed ? (
+                <MiniPlayer state={music.state} playlist={settings.playlistName} onControl={music.control} onStart={() => music.play(settings.playlistName)} />
+              ) : (
+                <NowPlaying state={music.state} playlist={settings.playlistName} onControl={music.control} onStart={() => music.play(settings.playlistName)} />
+              )}
+            </View>
           ) : null}
           {arrived ? (
             <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -412,19 +458,13 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
             </View>
           ) : (
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            {hasMusic && !musicLib ? (
-              <Pressable accessibilityRole="button" onPress={() => openUrl(settings.musicUrl)} style={st.driveBtn}>
-                <Ionicons name="musical-notes" size={22} color={C.purple} />
-                <Text style={st.driveBtnText}>Music</Text>
-              </Pressable>
-            ) : null}
             <Pressable accessibilityRole="button" onPress={textNow} style={st.driveBtn}>
               <Ionicons name="chatbubble" size={22} color={C.green} />
               <Text style={st.driveBtnText}>Text</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" onPress={() => openUrl(navigationUrl(place, directionsApp))} style={st.driveBtn}>
+            <Pressable accessibilityRole="button" onPress={() => openUrl(wazeUrl(place))} style={st.driveBtn}>
               <Ionicons name="navigate" size={22} color={C.blue} />
-              <Text style={st.driveBtnText}>{navAppName(directionsApp)}</Text>
+              <Text style={st.driveBtnText}>Waze</Text>
             </Pressable>
             <Pressable accessibilityRole="button" onPress={endTrip} style={[st.driveBtn, { backgroundColor: '#3A1D1D' }]}>
               <Ionicons name="close" size={22} color="#FF8A80" />
@@ -488,17 +528,28 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
             <View style={ui.row}>
               <Ionicons name="musical-notes-outline" size={22} color={C.purple} />
               <View style={{ flex: 1 }}>
-                <Text style={[ui.rowText, !hasMusic && { color: C.sub }]}>Play music</Text>
+                <Text style={[ui.rowText, !isMusicAvailable && { color: C.sub }]}>Play music</Text>
                 <Text style={ui.rowSub}>
-                  {musicLib ? `"${settings.playlistName}" · picks up where you left off` : hasMusic ? 'Opens your playlist link' : 'Set up music in Setup'}
+                  {isMusicAvailable ? `"${settings.playlistName}" · picks up where you left off` : 'Only in your TestFlight build'}
                 </Text>
               </View>
               <Switch
-                value={prefs.music && hasMusic}
-                disabled={!hasMusic}
+                value={prefs.music && isMusicAvailable}
+                disabled={!isMusicAvailable}
                 onValueChange={(v) => setPrefs((p) => ({ ...p, music: v }))}
                 trackColor={{ true: C.green, false: C.line }}
               />
+            </View>
+            <Divider />
+            <View style={ui.row}>
+              <Ionicons name="chatbubble-outline" size={22} color={C.green} />
+              <View style={{ flex: 1 }}>
+                <Text style={ui.rowText}>{names ? `Text ${names}` : 'Send a text'}</Text>
+                <Text style={ui.rowSub} numberOfLines={1}>
+                  "{startMessage}" · you check it and tap Send
+                </Text>
+              </View>
+              <Switch value={prefs.text} onValueChange={(v) => setPrefs((p) => ({ ...p, text: v }))} trackColor={{ true: C.green, false: C.line }} />
             </View>
             <Divider />
             <View style={{ padding: 16, gap: 10 }}>
@@ -507,7 +558,7 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
                 <Text style={ui.rowText}>Directions</Text>
               </View>
               <View style={st.segment}>
-                {(['waze', 'apple', 'none'] as NavChoice[]).map((n) => {
+                {(['waze', 'none'] as NavChoice[]).map((n) => {
                   const on = prefs.nav === n;
                   return (
                     <Pressable
@@ -517,7 +568,7 @@ export default function TripScreen({ place: start, onDone }: { place: Place; onD
                       onPress={() => setPrefs((p) => ({ ...p, nav: n }))}
                       style={[st.segItem, on && { backgroundColor: C.line }]}
                     >
-                      <Text style={[st.segText, on && { color: C.text }]}>{n === 'waze' ? 'Waze' : n === 'apple' ? 'Apple Maps' : 'Just the map'}</Text>
+                      <Text style={[st.segText, on && { color: C.text }]}>{n === 'waze' ? 'Waze' : 'Map only'}</Text>
                     </Pressable>
                   );
                 })}
@@ -573,6 +624,8 @@ const st = StyleSheet.create({
   driveBtn: { flex: 1, height: 64, borderRadius: 16, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', gap: 4 },
   driveBtnText: { color: C.text, fontSize: 13, fontWeight: '600' },
   doneBtn: { height: 56, borderRadius: 16, backgroundColor: '#5FD47E', alignItems: 'center', justifyContent: 'center' },
+  grabberHit: { alignSelf: 'center', paddingVertical: 4, paddingHorizontal: 30 },
+  grabber: { width: 40, height: 5, borderRadius: 3, backgroundColor: '#39414D' },
   recenter: {
     position: 'absolute',
     alignSelf: 'center',
@@ -599,4 +652,32 @@ function remainingRoute(coords: LatLng[], here: LatLng | null): LatLng[] {
     }
   }
   return [here, ...coords.slice(best + 1)];
+}
+
+/** Compass direction (0 = north) from a to b, in degrees. */
+function bearing(a: LatLng, b: LatLng): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const y = Math.sin(toRad(b.longitude - a.longitude)) * Math.cos(toRad(b.latitude));
+  const x =
+    Math.cos(toRad(a.latitude)) * Math.sin(toRad(b.latitude)) -
+    Math.sin(toRad(a.latitude)) * Math.cos(toRad(b.latitude)) * Math.cos(toRad(b.longitude - a.longitude));
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+/** The direction your route heads from the point nearest you, looking about 60 m ahead. */
+function routeBearing(coords: LatLng[], here: LatLng): number | null {
+  if (coords.length < 2) return null;
+  let best = 0;
+  let bestD = Infinity;
+  for (let i = 0; i < coords.length; i++) {
+    const d = (coords[i].latitude - here.latitude) ** 2 + (coords[i].longitude - here.longitude) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  for (let j = best + 1; j < coords.length; j++) {
+    if (milesBetween(coords[best], coords[j]) * 1609.34 >= 60) return bearing(coords[best], coords[j]);
+  }
+  return best < coords.length - 1 ? bearing(coords[best], coords[coords.length - 1]) : null;
 }
