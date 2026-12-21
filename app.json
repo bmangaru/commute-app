@@ -9,6 +9,7 @@
     "backgroundColor": "#0E1116",
     "ios": {
       "bundleIdentifier": "com.brianmangaru.commute",
+      "appleTeamId": "2QT89FAU2Y",
       "supportsTablet": false,
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Commute uses your location for drive times and, during a trip, to update your arrival time and know when you've arrived.",
