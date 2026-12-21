@@ -2,7 +2,7 @@
   "expo": {
     "name": "Commute",
     "slug": "commute",
-    "version": "1.3.2",
+    "version": "1.3.3",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -17,7 +17,10 @@
         "NSPhotoLibraryUsageDescription": "Commute doesn't use your photos. This is required by a system library the app includes."
       },
       "entitlements": {
-        "com.apple.developer.weatherkit": true
+        "com.apple.developer.weatherkit": true,
+        "com.apple.security.application-groups": [
+          "group.com.brianmangaru.music"
+        ]
       },
       "icon": {
         "light": "./assets/icon.png",

@@ -194,8 +194,33 @@ public class CommuteRouteModule: Module {
 
   // ---------------- Music helpers ----------------
 
-  private func orderKey(_ playlist: String) -> String { "commute.music.\(playlist.lowercased()).order" }
-  private func indexKey(_ playlist: String) -> String { "commute.music.\(playlist.lowercased()).index" }
+  /// Shared with your other apps (App Group), so the no-repeat shuffle is one list across all of
+  /// them: songs heard in Commute won't come up again in the fitness app, and the other way round.
+  static let appGroup = "group.com.brianmangaru.music"
+  private let store = UserDefaults(suiteName: CommuteRouteModule.appGroup) ?? .standard
+  private static let lastPlaylistKey = "music.lastPlaylist"
+
+  private func orderKey(_ playlist: String) -> String { "music.\(playlist.lowercased()).order" }
+  private func indexKey(_ playlist: String) -> String { "music.\(playlist.lowercased()).index" }
+
+  /// Your place from before the shared storage (Commute only), moved over once.
+  private func moveOldPlace(_ playlist: String) {
+    guard store.stringArray(forKey: orderKey(playlist)) == nil else { return }
+    let old = UserDefaults.standard
+    let name = playlist.lowercased()
+    guard let order = old.stringArray(forKey: "commute.music.\(name).order") else { return }
+    store.set(order, forKey: orderKey(playlist))
+    store.set(old.integer(forKey: "commute.music.\(name).index"), forKey: indexKey(playlist))
+  }
+
+  /// The shuffle as saved (maybe by another app), loaded into memory.
+  private func loadSaved(_ playlist: String) {
+    moveOldPlace(playlist)
+    let order = store.stringArray(forKey: orderKey(playlist)) ?? []
+    musicPlaylist = playlist
+    musicOrder = order
+    musicPositions = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
+  }
 
   private func play(playlist: String, restart: Bool) throws {
     guard MPMediaLibrary.authorizationStatus() == .authorized else {
@@ -214,9 +239,15 @@ public class CommuteRouteModule: Module {
     for item in items { byId[String(item.persistentID)] = item }
     let ids = Set(byId.keys)
 
-    let defaults = UserDefaults.standard
-    var order = defaults.stringArray(forKey: orderKey(playlist)) ?? []
-    var index = defaults.integer(forKey: indexKey(playlist))
+    moveOldPlace(playlist)
+    var order = store.stringArray(forKey: orderKey(playlist)) ?? []
+    var index = store.integer(forKey: indexKey(playlist))
+    // Music may have kept playing after an app closed, so the saved number can be behind.
+    // If the song playing now is further along the shuffle, pick up from there.
+    if let id = MPMusicPlayerController.systemMusicPlayer.nowPlayingItem.map({ String($0.persistentID) }),
+       let pos = order.firstIndex(of: id), pos > index {
+      index = pos
+    }
 
     if restart || order.isEmpty {
       order = Array(ids).shuffled()
@@ -234,8 +265,9 @@ public class CommuteRouteModule: Module {
         index = 0
       }
     }
-    defaults.set(order, forKey: orderKey(playlist))
-    defaults.set(index, forKey: indexKey(playlist))
+    store.set(order, forKey: orderKey(playlist))
+    store.set(index, forKey: indexKey(playlist))
+    store.set(playlist, forKey: CommuteRouteModule.lastPlaylistKey)
 
     musicPlaylist = playlist
     musicOrder = order
@@ -277,12 +309,14 @@ public class CommuteRouteModule: Module {
     }
   }
 
-  /// Remembers which song you're on, so the next trip picks up there.
+  /// Remembers which song you're on, so the next trip (in any of your apps) picks up there.
+  /// Reads the saved shuffle fresh, in case your other app started a new round meanwhile.
   private func noteNowPlaying() {
-    guard let playlist = musicPlaylist,
-          let id = MPMusicPlayerController.systemMusicPlayer.nowPlayingItem.map({ String($0.persistentID) }),
+    guard let playlist = musicPlaylist ?? store.string(forKey: CommuteRouteModule.lastPlaylistKey) else { return }
+    loadSaved(playlist)
+    guard let id = MPMusicPlayerController.systemMusicPlayer.nowPlayingItem.map({ String($0.persistentID) }),
           let pos = musicPositions[id] else { return }
-    UserDefaults.standard.set(pos, forKey: indexKey(playlist))
+    store.set(pos, forKey: indexKey(playlist))
   }
 
   private func musicState(includeArtwork: Bool) -> [String: Any] {
@@ -313,6 +347,8 @@ public class CommuteRouteModule: Module {
     guard musicObservers.isEmpty else { return }
     let player = MPMusicPlayerController.systemMusicPlayer
     player.beginGeneratingPlaybackNotifications()
+    // Catch up with songs that played while this app was closed.
+    noteNowPlaying()
     let center = NotificationCenter.default
     musicObservers.append(center.addObserver(forName: .MPMusicPlayerControllerNowPlayingItemDidChange, object: player, queue: .main) { [weak self] _ in
       guard let self = self else { return }
