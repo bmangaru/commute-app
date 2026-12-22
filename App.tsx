@@ -1,10 +1,12 @@
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Linking, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Linking, ScrollView, useWindowDimensions, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { Weather } from './modules/commute-route';
 import { endTripCard, readTripCard } from './modules/commute-trip';
 import { sendCheckIn } from './src/actions';
+import OverlayPage from './src/components/OverlayPage';
 import TabBar, { Tab, useTabBarHeight } from './src/components/TabBar';
 import FuelLogScreen from './src/screens/FuelLogScreen';
 import FuelScreen from './src/screens/FuelScreen';
@@ -41,17 +43,38 @@ export type Nav = {
   replace: (p: Overlay) => void;
 };
 
+/** One open page. `closing` = sliding away; `replaces` = the page it swaps out once it has slid in. */
+type Entry = { id: number; page: Overlay; closing: boolean; replaces?: number };
+
 function Router() {
   const { ready, settings } = useSettings();
   useArrivalTextLink(settings.contacts);
   const [tab, setTab] = useState<Tab>('drive');
-  const [pages, setPages] = useState<Overlay[]>([]);
+  const [pages, setPages] = useState<Entry[]>([]);
+  const nextId = useRef(1);
   const tabBarHeight = useTabBarHeight();
 
+  /** Start sliding a page away. With no id, the top page that isn't already leaving. */
+  const close = useCallback((id?: number) => {
+    setPages((s) => {
+      const target = id ?? [...s].reverse().find((e) => !e.closing)?.id;
+      return s.map((e) => (e.id === target ? { ...e, closing: true } : e));
+    });
+  }, []);
+  const remove = useCallback((id: number) => setPages((s) => s.filter((e) => e.id !== id)), []);
+
   const nav: Nav = {
-    open: useCallback((p: Overlay) => setPages((s) => [...s, p]), []),
-    back: useCallback(() => setPages((s) => s.slice(0, -1)), []),
-    replace: useCallback((p: Overlay) => setPages((s) => [...s.slice(0, -1), p]), []),
+    open: useCallback((p: Overlay) => setPages((s) => [...s, { id: nextId.current++, page: p, closing: false }]), []),
+    back: useCallback(() => close(), [close]),
+    // The new page slides in over the old one; the old one goes once it's covered.
+    replace: useCallback(
+      (p: Overlay) =>
+        setPages((s) => {
+          const top = [...s].reverse().find((e) => !e.closing);
+          return [...s, { id: nextId.current++, page: p, closing: false, replaces: top?.id }];
+        }),
+      [],
+    ),
   };
 
   if (!ready) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
@@ -60,10 +83,19 @@ function Router() {
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <TabPager tab={tab} onTab={setTab} nav={nav} bottomInset={tabBarHeight} covered={pages.length > 0} />
       {/* Every open page stays mounted, so a trip keeps going while its music page is open. */}
-      {pages.map((p, i) => (
-        <View key={`${i}-${p.name}`} style={[StyleSheet.absoluteFill, { backgroundColor: C.bg }]}>
-          {renderPage(p, nav)}
-        </View>
+      {pages.map((e) => (
+        <OverlayPage
+          key={e.id}
+          from={e.page.name === 'music' ? 'bottom' : 'right'}
+          // A trip can't be swiped away by accident: use its own back or End button.
+          swipe={e.page.name !== 'trip'}
+          closing={e.closing}
+          onSwipeClose={() => close(e.id)}
+          onShown={() => e.replaces != null && remove(e.replaces)}
+          onGone={() => remove(e.id)}
+        >
+          {renderPage(e.page, nav)}
+        </OverlayPage>
       ))}
     </View>
   );
@@ -230,13 +262,15 @@ function TabPager({ tab, onTab, nav, bottomInset, covered }: { tab: Tab; onTab: 
 
 export default function App() {
   return (
-    <SafeAreaProvider>
-      <UpdateGate>
-        <SettingsProvider>
-          <Router />
-        </SettingsProvider>
-      </UpdateGate>
-      <StatusBar style="light" />
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <UpdateGate>
+          <SettingsProvider>
+            <Router />
+          </SettingsProvider>
+        </UpdateGate>
+        <StatusBar style="light" />
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }

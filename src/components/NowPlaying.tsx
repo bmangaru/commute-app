@@ -5,6 +5,8 @@ import type { MusicState } from '../../modules/commute-route';
 import { clock } from '../music';
 import { C } from '../theme';
 import * as haptic from '../haptics';
+import Animated from 'react-native-reanimated';
+import { rowIn } from '../motion';
 
 type Props = {
   state: MusicState | null;
@@ -22,7 +24,8 @@ export default function NowPlaying({ state, playlist, onControl, onStart, big = 
 
   return (
     <View style={[st.card, big && { padding: 20, gap: 16 }]}>
-      <View style={[st.row, big && { flexDirection: 'column', alignItems: 'center' }]}>
+      {/* A new song cross-fades in. */}
+      <Animated.View key={state?.title ?? 'none'} entering={rowIn} style={[st.row, big && { flexDirection: 'column', alignItems: 'center' }]}>
         {state?.artwork ? (
           <Image source={{ uri: state.artwork }} style={{ width: art, height: art, borderRadius: big ? 20 : 12 }} />
         ) : (
@@ -43,7 +46,7 @@ export default function NowPlaying({ state, playlist, onControl, onStart, big = 
             </Text>
           ) : null}
         </View>
-      </View>
+      </Animated.View>
 
       {has ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -88,6 +91,7 @@ export function MiniPlayer({ state, playlist, onControl, onStart, onOpen }: Omit
       onPress={onOpen && (() => go(onOpen))}
       style={[st.card, { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }]}
     >
+      <Animated.View key={state?.title ?? 'none'} entering={rowIn} style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       {state?.artwork ? (
         <Image source={{ uri: state.artwork }} style={{ width: 40, height: 40, borderRadius: 8 }} />
       ) : (
@@ -103,6 +107,7 @@ export function MiniPlayer({ state, playlist, onControl, onStart, onOpen }: Omit
           {has ? state!.artist || ' ' : 'Not playing'}
         </Text>
       </View>
+      </Animated.View>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={state?.isPlaying ? 'Pause' : 'Play'}

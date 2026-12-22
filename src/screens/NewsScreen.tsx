@@ -31,6 +31,8 @@ import {
 import { useSettings } from '../storage';
 import { C } from '../theme';
 import type { LatLng, NewsFilter } from '../types';
+import Animated from 'react-native-reanimated';
+import { rowIn, rowMove, rowOut } from '../motion';
 
 const PAD = 20;
 
@@ -192,7 +194,13 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
                 ) : (
                   nearAdvisories.map((a) => <AdvisoryCard key={a.id} advisory={a} miles={advisoryMiles(a, here)} />)
                 )}
-                {showFarther ? fartherAdvisories.map((a) => <AdvisoryCard key={a.id} advisory={a} miles={advisoryMiles(a, here)} />) : null}
+                {showFarther
+                  ? fartherAdvisories.map((a) => (
+                      <Animated.View key={a.id} entering={rowIn} exiting={rowOut} layout={rowMove}>
+                        <AdvisoryCard advisory={a} miles={advisoryMiles(a, here)} />
+                      </Animated.View>
+                    ))
+                  : null}
                 {fartherAdvisories.length ? (
                   <Pressable onPress={() => setShowFarther((v) => !v)} style={{ alignSelf: 'center', padding: 8 }} hitSlop={8}>
                     <Text style={{ color: C.blue, fontSize: 15, fontWeight: '700' }}>

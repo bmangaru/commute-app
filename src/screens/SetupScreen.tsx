@@ -6,6 +6,8 @@ import { isRouteAvailable } from '../../modules/commute-route';
 import { Card, Chip, Divider, IconButton, PlaceBadge, SectionLabel, s as ui } from '../components/ui';
 import { newId, useSettings } from '../storage';
 import { C } from '../theme';
+import Animated from 'react-native-reanimated';
+import { rowIn, rowMove, rowOut } from '../motion';
 
 const RADII = [0.5, 1, 2, 5];
 
@@ -27,7 +29,7 @@ export default function SetupScreen({ onBack, onEditPlace, onMusic }: { onBack: 
           <SectionLabel>Places</SectionLabel>
           <Card>
             {settings.places.map((p, i) => (
-              <View key={p.id}>
+              <Animated.View key={p.id} entering={rowIn} exiting={rowOut} layout={rowMove}>
                 {i > 0 ? <Divider /> : null}
                 <Pressable accessibilityRole="button" onPress={() => onEditPlace(p.id)} style={ui.row}>
                   <PlaceBadge icon={p.icon} solid />
@@ -40,7 +42,7 @@ export default function SetupScreen({ onBack, onEditPlace, onMusic }: { onBack: 
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={C.sub} />
                 </Pressable>
-              </View>
+              </Animated.View>
             ))}
             <Divider />
             <Pressable accessibilityRole="button" onPress={() => onEditPlace(null)} style={ui.row}>

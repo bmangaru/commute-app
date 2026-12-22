@@ -24,6 +24,8 @@ import { C } from '../theme';
 import type { LatLng, Place, TripPrefs } from '../types';
 import { getHazards, HAZARD_INFO, prettyCondition } from '../weather';
 import * as haptic from '../haptics';
+import Animated from 'react-native-reanimated';
+import { riseIn, rowIn, rowOut } from '../motion';
 
 const REFRESH_MS = 2 * 60 * 1000;
 const ARRIVED_MILES = 0.12; // about 200 m: you're in the parking lot
@@ -389,7 +391,7 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
     return (
       <View style={{ flex: 1, backgroundColor: C.bg }}>
         {map}
-        <View style={[st.driveTop, { top: insets.top + 8 }]}>
+        <Animated.View entering={rowIn} style={[st.driveTop, { top: insets.top + 8 }]}>
           <View style={st.driveCard}>
             {arrived ? (
               <View style={{ flex: 1, gap: 4 }}>
@@ -416,7 +418,7 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
             ) : null}
           </View>
           {textStatus !== 'none' ? (
-            <View style={st.textChip}>
+            <Animated.View entering={rowIn} exiting={rowOut} style={st.textChip}>
               <Ionicons
                 name={textStatus === 'sent' ? 'checkmark' : 'close'}
                 size={16}
@@ -425,9 +427,9 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
               <Text style={{ color: C.text, fontSize: 13, fontWeight: '600' }}>
                 {textStatus === 'sent' ? 'Text sent' : textStatus === 'cancelled' ? 'Text not sent' : "Couldn't send text"}
               </Text>
-            </View>
+            </Animated.View>
           ) : null}
-        </View>
+        </Animated.View>
 
         {!follow && !arrived ? (
           <Pressable
@@ -445,9 +447,9 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
           </Pressable>
         ) : null}
 
-        <View style={[st.drivePanel, { paddingBottom: insets.bottom + 16 }]} onLayout={(e) => setPanelH(Math.round(e.nativeEvent.layout.height))}>
+        <Animated.View entering={riseIn} style={[st.drivePanel, { paddingBottom: insets.bottom + 16 }]} onLayout={(e) => setPanelH(Math.round(e.nativeEvent.layout.height))}>
           {next && !arrived ? (
-            <View style={st.alertCard}>
+            <Animated.View entering={rowIn} exiting={rowOut} style={st.alertCard}>
               <Ionicons name={ALERT_STYLE[next.kind].icon as any} size={22} color={ALERT_STYLE[next.kind].color} />
               <View style={{ flex: 1 }}>
                 <Text style={{ color: '#FFE2BF', fontSize: 15, fontWeight: '600' }}>
@@ -458,7 +460,7 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
                   {next.road} · {next.source}
                 </Text>
               </View>
-            </View>
+            </Animated.View>
           ) : null}
           {isMusicAvailable && (music.state?.title || !musicOff.current) && !arrived ? (
             <MiniPlayer
@@ -495,7 +497,7 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
             </Pressable>
           </View>
           )}
-        </View>
+        </Animated.View>
       </View>
     );
   }
@@ -515,7 +517,7 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
         </Pressable>
       </View>
 
-      <View style={st.sheet}>
+      <Animated.View entering={riseIn} style={st.sheet}>
         <ScrollView contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: 12 }}>
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
             <View style={{ flex: 1, gap: 3 }}>
@@ -581,7 +583,7 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
             <Text style={{ color: C.bg, fontSize: 17, fontWeight: '700' }}>Start</Text>
           </Pressable>
         </View>
-      </View>
+      </Animated.View>
     </View>
   );
 }

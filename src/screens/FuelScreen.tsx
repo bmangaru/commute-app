@@ -7,6 +7,8 @@ import { estimateGauge, fmt1, fuelStats, mpgOf } from '../fuel';
 import { useSettings } from '../storage';
 import { C } from '../theme';
 import * as haptic from '../haptics';
+import Animated from 'react-native-reanimated';
+import { rowIn, rowMove, rowOut } from '../motion';
 
 type Props = {
   bottomInset: number;
@@ -182,7 +184,7 @@ export default function FuelScreen({ bottomInset, onSetup, onLog, onEditVehicle 
             </View>
           ) : (
             stats.list.slice(0, 20).map((f, i) => (
-              <View key={f.id}>
+              <Animated.View key={f.id} entering={rowIn} exiting={rowOut} layout={rowMove}>
                 {i > 0 ? <Divider /> : null}
                 <Pressable onLongPress={() => removeFillUp(f.id)} style={ui.row}>
                   <Text style={[ui.rowText, { flex: 1, fontSize: 15 }]}>
@@ -193,7 +195,7 @@ export default function FuelScreen({ bottomInset, onSetup, onLog, onEditVehicle 
                   </Text>
                   <Text style={{ width: 48, textAlign: 'right', color: C.text, fontSize: 15, fontWeight: '700' }}>{fmt1(mpgOf(f))}</Text>
                 </Pressable>
-              </View>
+              </Animated.View>
             ))
           )}
         </Card>

@@ -1,6 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Image, Linking, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { interpolate, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import MapView, { Marker } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getDriveRoute, getWeather, isMusicAvailable, Weather } from '../../modules/commute-route';
@@ -15,6 +17,7 @@ import { C, ICONS } from '../theme';
 import type { LatLng, Place } from '../types';
 import { isWarning, weatherLine } from '../weather';
 import * as haptic from '../haptics';
+import { FLICK, glideMs, rowIn, rowMove, rowOut, timing } from '../motion';
 
 type Props = {
   /** Height of the tab bar under this screen. */
@@ -55,59 +58,62 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
 
   // The map stays still and just shows the area. Tap it to open it full screen and move around;
   // swipe the sheet back up (or tap its handle) to bring your places back.
+  // The sheet glides on iOS's animation thread and never moves the map: your dot sits in the
+  // top part of the map, where it shows whether the sheet is up or down.
   const [mapOpen, setMapOpen] = useState(false);
   const [sheetH, setSheetH] = useState(420);
-  const sheetHRef = useRef(420);
-  // How far the sheet is slid down: 0 = full, (sheet height − PEEK) = just the search bar.
-  const slide = useRef(new Animated.Value(0)).current;
+  // How far the sheet is slid down: 0 = full, `closedY` = just the handle and search bar.
+  const slide = useSharedValue(0);
+  const closedY = useSharedValue(420 - PEEK);
+  const dragStart = useSharedValue(0);
   const openRef = useRef(false);
-  const closedY = () => Math.max(0, sheetHRef.current - PEEK);
 
-  /** Slides the sheet with a spring, then re-centers on you in the part of the map you can see. */
-  const openMap = (open: boolean, velocity = 0) => {
-    if (open !== openRef.current) haptic.tap();
-    openRef.current = open;
-    Animated.spring(slide, {
-      toValue: open ? closedY() : 0,
-      velocity,
-      damping: 22,
-      stiffness: 220,
-      mass: 0.9,
-      useNativeDriver: true,
-    }).start();
-    setMapOpen(open);
-    onMapOpenRef.current(open);
-    // The map's padding changes with the sheet; wait for it, then center on you so your dot
-    // lands in the open area instead of behind the sheet.
-    setTimeout(() => hereRef.current && centerOn(hereRef.current, 500), 60);
-  };
   const onMapOpenRef = useRef(onMapOpen);
   onMapOpenRef.current = onMapOpen;
-  const openMapRef = useRef(openMap);
-  openMapRef.current = openMap;
+  /** The sheet settled open or closed. */
+  const settled = (open: boolean) => {
+    if (open !== openRef.current) haptic.tap();
+    openRef.current = open;
+    setMapOpen(open);
+    onMapOpenRef.current(open);
+  };
 
-  // Drag the sheet: it follows your finger, then settles open or closed (a flick counts too).
-  const sheetPan = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 6 && Math.abs(g.dy) > Math.abs(g.dx),
-      onPanResponderGrant: () => slide.stopAnimation(),
-      onPanResponderMove: (_, g) => {
-        const start = openRef.current ? closedY() : 0;
-        slide.setValue(Math.max(0, Math.min(closedY(), start + g.dy)));
-      },
-      onPanResponderRelease: (_, g) => {
-        const start = openRef.current ? closedY() : 0;
-        const y = start + g.dy;
-        const open = g.vy > 0.5 ? true : g.vy < -0.5 ? false : y > closedY() / 2;
-        openMapRef.current(open, g.vy);
-      },
-      onPanResponderTerminate: () => openMapRef.current(openRef.current),
-    }),
-  ).current;
+  /** Glide the sheet down (map open) or up (your places). */
+  const openMap = (open: boolean) => {
+    const to = open ? closedY.value : 0;
+    slide.value = withTiming(to, timing(glideMs(to - slide.value, 0) || 1));
+    settled(open);
+  };
+
+  // Drag the sheet: it follows your finger exactly, then glides open or closed (a flick counts too).
+  const sheetPan = Gesture.Pan()
+    .activeOffsetY([-6, 6])
+    .failOffsetX([-12, 12])
+    .onStart(() => {
+      dragStart.value = slide.value;
+    })
+    .onUpdate((e) => {
+      slide.value = Math.max(0, Math.min(closedY.value, dragStart.value + e.translationY));
+    })
+    .onEnd((e) => {
+      const v = e.velocityY;
+      const open = v > FLICK ? true : v < -FLICK ? false : slide.value > closedY.value / 2;
+      const to = open ? closedY.value : 0;
+      slide.value = withTiming(to, timing(glideMs(to - slide.value, v) || 1));
+      runOnJS(settled)(open);
+    });
+
+  const sheetStyle = useAnimatedStyle(() => ({ transform: [{ translateY: slide.value }] }));
+  // Your places fade as the sheet goes down, and come back as it rises.
+  const bodyStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(slide.value, [0, closedY.value * 0.6], [1, 0], 'clamp'),
+  }));
+  // The map is a touch darker behind the sheet, and clears as you open it.
+  const dimStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(slide.value, [0, closedY.value], [0.15, 0], 'clamp'),
+  }));
 
   const [here, setHere] = useState<LatLng | null>(null);
-  const hereRef = useRef<LatLng | null>(null);
-  hereRef.current = here;
   const [etas, setEtas] = useState<Record<string, number | null>>({});
   const [weather, setWeather] = useState<Weather | null>(null);
   const [alerts, setAlerts] = useState<RoadAlert[]>([]);
@@ -187,7 +193,8 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
             centerOn({ latitude: c.latitude, longitude: c.longitude });
           }
         }}
-        mapPadding={{ top: 0, right: 0, bottom: (mapOpen ? PEEK : sheetH) + bottomInset, left: 0 }}
+        // Always the same, so the map never jumps when the sheet moves.
+        mapPadding={{ top: 0, right: 0, bottom: sheetH + bottomInset, left: 0 }}
       >
         {alerts.map((a) => {
           const st = ALERT_STYLE[a.kind];
@@ -200,6 +207,8 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
           );
         })}
       </MapView>
+
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000' }, dimStyle]} />
 
       {/* Still map: a tap opens it. Sideways swipes pass through to change pages. */}
       {!mapOpen ? (
@@ -244,14 +253,16 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
 
       {/* Bottom sheet */}
       <Animated.View
-        style={[s.sheet, { bottom: bottomInset, paddingBottom: 12, transform: [{ translateY: slide }] }]}
+        style={[s.sheet, { bottom: bottomInset, paddingBottom: 12 }, sheetStyle]}
         onLayout={(e) => {
           const h = Math.round(e.nativeEvent.layout.height);
-          sheetHRef.current = h;
+          closedY.value = Math.max(0, h - PEEK);
+          if (openRef.current) slide.value = closedY.value;
           setSheetH(h);
         }}
       >
-        <View {...sheetPan.panHandlers}>
+        <GestureDetector gesture={sheetPan}>
+        <View>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={mapOpen ? 'Show your places' : 'Open the map'}
@@ -266,6 +277,8 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
             <Text style={{ color: C.sub, fontSize: 17 }}>Where to?</Text>
           </Pressable>
         </View>
+        </GestureDetector>
+        <Animated.View style={[{ flex: 1 }, bodyStyle]}>
         <ScrollView contentContainerStyle={{ gap: 16, paddingTop: 16, paddingBottom: 8 }} showsVerticalScrollIndicator={false}>
 
           <View style={{ gap: 10 }}>
@@ -274,21 +287,25 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
               {settings.places.map((p) => {
                 const i = ICONS[p.icon] ?? ICONS.pin;
                 return (
-                  <Pressable key={p.id} accessibilityRole="button" onPress={() => { haptic.tap(); onStart(p); }} style={s.place}>
+                  <Animated.View key={p.id} entering={rowIn} exiting={rowOut} layout={rowMove}>
+                  <Pressable accessibilityRole="button" onPress={() => { haptic.tap(); onStart(p); }} style={s.place}>
                     <View style={[s.placeCircle, { backgroundColor: i.color }]}>
                       <Ionicons name={i.name as any} size={26} color={C.bg} />
                     </View>
                     <Text style={s.placeName} numberOfLines={1}>{p.name}</Text>
                     <Text style={s.placeEta}>{formatDuration(etas[p.id])}</Text>
                   </Pressable>
+                  </Animated.View>
                 );
               })}
+              <Animated.View layout={rowMove}>
               <Pressable accessibilityRole="button" onPress={() => { haptic.tap(); onAddPlace(); }} style={s.place}>
                 <View style={[s.placeCircle, { backgroundColor: C.card }]}>
                   <Ionicons name="add" size={26} color={C.sub} />
                 </View>
                 <Text style={[s.placeName, { color: C.faint }]}>Add</Text>
               </Pressable>
+              </Animated.View>
             </ScrollView>
           </View>
 
@@ -326,7 +343,7 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
                   const st = ALERT_STYLE[a.kind];
                   const miles = here ? milesBetween(here, a) : null;
                   return (
-                    <View key={a.id}>
+                    <Animated.View key={a.id} entering={rowIn} exiting={rowOut} layout={rowMove}>
                       {idx > 0 ? <Divider /> : null}
                       <Pressable
                         onPress={() => mapRef.current?.animateToRegion({ latitude: a.latitude, longitude: a.longitude, latitudeDelta: 0.03, longitudeDelta: 0.03 }, 500)}
@@ -343,7 +360,7 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
                           </Text>
                         </View>
                       </Pressable>
-                    </View>
+                    </Animated.View>
                   );
                 })
               )}
@@ -360,6 +377,7 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
             </Pressable>
           ) : null}
         </ScrollView>
+        </Animated.View>
       </Animated.View>
     </View>
   );
