@@ -8,18 +8,27 @@ import Foundation
 @available(iOS 16.1, *)
 struct TripActivityAttributes: ActivityAttributes {
   struct ContentState: Codable, Hashable {
-    /// When you'll get there, as a clock time. The minutes left count down from it on the phone.
+    /// When you'll get there, as a clock time.
     var eta: Date
     /// "Light", "Moderate" or "Heavy", its colour as hex, and the delay in minutes.
     var trafficLabel: String
     var trafficHex: String
     var delayMin: Int
-    /// "Texted Mom & Dad: “I'm leaving home”" or "Not texted yet".
+    /// "Texted Mom & Dad", or "" when no start text was sent.
     var textedLine: String
     /// You're within your "I'm at a place" distance of the destination.
     var arrived: Bool
-    /// "Tap to text Mom & Dad: “I am at school”"
+    /// "Tap to text “I am at school”"
     var arrivedLine: String
+    /// Round 25: miles left and the whole trip's miles (for the progress bar and "Arriving").
+    var milesLeft: Double
+    var totalMiles: Double
+    /// When you got there.
+    var arrivedAt: Date?
+    /// The place's icon (SF Symbol) and colours, like its circle in "Your places".
+    var symbol: String
+    var colorHex: String
+    var deepHex: String
   }
 
   /// "School"

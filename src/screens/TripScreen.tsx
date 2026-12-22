@@ -15,17 +15,32 @@ import {
 import { arrivalTime, arrivedText, ensureCoords, leavingText, onMyWayText, openUrl, sendCheckIn, trafficLevel, wazeUrl } from '../actions';
 import { ALERT_STYLE, alertsOnRoute, getNearbyAlerts, RoadAlert, sortByDistance } from '../alerts';
 import { endTripCard, readTripCard, setTripTexted, startTripCard } from '../../modules/commute-trip';
+
 import { MiniPlayer } from '../components/NowPlaying';
 import { s as ui } from '../components/ui';
 import { coordsOf, formatDuration, getHere, milesBetween, nearPlace } from '../geo';
 import { useMusic } from '../music';
 import { useSettings } from '../storage';
-import { C } from '../theme';
-import type { LatLng, Place, TripPrefs } from '../types';
+import { C, ICONS } from '../theme';
+import type { LatLng, Place, PlaceIcon, TripPrefs } from '../types';
 import { getHazards, HAZARD_INFO, prettyCondition } from '../weather';
 import * as haptic from '../haptics';
 import Animated from 'react-native-reanimated';
 import { riseIn, rowIn, rowOut } from '../motion';
+
+/** The Lock Screen card's tile for each place: an SF Symbol and the place's colours (same as "Your places"). */
+const SYMBOLS: Record<PlaceIcon, string> = {
+  school: 'graduationcap.fill',
+  home: 'house.fill',
+  cart: 'cart.fill',
+  briefcase: 'briefcase.fill',
+  barbell: 'dumbbell.fill',
+  pin: 'mappin',
+};
+const CARD_LOOK = Object.fromEntries(
+  (Object.keys(SYMBOLS) as PlaceIcon[]).map((k) => [k, { symbol: SYMBOLS[k], colorHex: ICONS[k].color, deepHex: ICONS[k].deep }]),
+) as Record<PlaceIcon, { symbol: string; colorHex: string; deepHex: string }>;
+
 
 const REFRESH_MS = 2 * 60 * 1000;
 const ARRIVED_MILES = 0.12; // about 200 m: you're in the parking lot
@@ -253,7 +268,7 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
       haptic.success();
       // The Lock Screen card: an arrival text finishes it; any other text updates its line.
       if (arrived || readTripCard()?.arrived) endTripCard();
-      else setTripTexted(`Texted ${names || 'them'}: “${message}”`);
+      else setTripTexted(`Texted ${names || 'them'}`);
     }
     setTextStatus(r === 'sent' ? 'sent' : r === 'cancelled' ? 'cancelled' : 'failed');
   };
@@ -309,9 +324,11 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
         trafficLabel: t?.label ?? 'On the way',
         trafficHex: t?.color ?? '#5AA9FF',
         delayMin: t?.delayMin ?? 0,
-        textedLine: startTexted ? `Texted ${names || 'them'}: “${startMessage}”` : 'Not texted yet',
-        arrivedLine: `Tap to text ${names || 'someone'}: “${arriveMsg}”`,
+        textedLine: startTexted ? `Texted ${names || 'them'}` : '',
+        arrivedLine: `Tap to text “${arriveMsg}”`,
         arrivedMessage: arriveMsg,
+        totalMiles: route ? route.meters / 1609.34 : 0,
+        ...(CARD_LOOK[place.icon] ?? CARD_LOOK.pin),
       });
     }
     // 4. Waze, or stay here on the map.

@@ -9,13 +9,27 @@ import MapKit
 @available(iOS 16.1, *)
 struct TripActivityAttributes: ActivityAttributes {
   struct ContentState: Codable, Hashable {
+    /// When you'll get there, as a clock time.
     var eta: Date
+    /// "Light", "Moderate" or "Heavy", its colour as hex, and the delay in minutes.
     var trafficLabel: String
     var trafficHex: String
     var delayMin: Int
+    /// "Texted Mom & Dad", or "" when no start text was sent.
     var textedLine: String
+    /// You're within your "I'm at a place" distance of the destination.
     var arrived: Bool
+    /// "Tap to text “I am at school”"
     var arrivedLine: String
+    /// Round 25: miles left and the whole trip's miles (for the progress bar and "Arriving").
+    var milesLeft: Double
+    var totalMiles: Double
+    /// When you got there.
+    var arrivedAt: Date?
+    /// The place's icon (SF Symbol) and colours, like its circle in "Your places".
+    var symbol: String
+    var colorHex: String
+    var deepHex: String
   }
 
   var destination: String
@@ -110,9 +124,14 @@ final class TripTracker: NSObject, CLLocationManagerDelegate {
       "trafficLabel": cfg["trafficLabel"] as? String ?? "",
       "trafficHex": cfg["trafficHex"] as? String ?? "#5FD47E",
       "delayMin": Int(num("delayMin") ?? 0),
-      "textedLine": cfg["textedLine"] as? String ?? "Not texted yet",
+      "textedLine": cfg["textedLine"] as? String ?? "",
       "arrived": false,
       "arrivedLine": cfg["arrivedLine"] as? String ?? "",
+      "milesLeft": num("totalMiles") ?? 0,
+      "totalMiles": num("totalMiles") ?? 0,
+      "symbol": cfg["symbol"] as? String ?? "mappin",
+      "colorHex": cfg["colorHex"] as? String ?? "#5AA9FF",
+      "deepHex": cfg["deepHex"] as? String ?? "#16324F",
     ]
     store.set(cfg["arrivedMessage"] as? String ?? "", forKey: "commute.trip.arrivedMessage")
     store.set(false, forKey: "commute.trip.arrived")
@@ -123,7 +142,8 @@ final class TripTracker: NSObject, CLLocationManagerDelegate {
     if #available(iOS 16.2, *), ActivityAuthorizationInfo().areActivitiesEnabled {
       _ = try? Activity.request(
         attributes: TripActivityAttributes(destination: destinationName, placeId: placeId),
-        content: ActivityContent(state: content(), staleDate: deadline),
+        // Stale at the arrival time: the card turns to "Arriving" by itself, even with the app asleep.
+        content: ActivityContent(state: content(), staleDate: min(eta, deadline)),
         pushType: nil
       )
     }
@@ -167,11 +187,19 @@ final class TripTracker: NSObject, CLLocationManagerDelegate {
       return
     }
     // 1. Arrived: within your "I'm at a place" distance.
-    if loc.distance(from: dest) <= radiusMeters {
+    let meters = loc.distance(from: dest)
+    if meters <= radiusMeters {
       arrive()
       return
     }
-    // 2. Arrival time and traffic, at most every 2 minutes.
+    // 2. Under a mile out: the card switches to "Arriving" (straight-line distance, checked often).
+    let crowMiles = meters / 1609.34
+    let shown = state["milesLeft"] as? Double ?? 99
+    if crowMiles < 1, shown >= 1 || crowMiles < shown - 0.2 {
+      state["milesLeft"] = crowMiles
+      push()
+    }
+    // 3. Arrival time, miles left and traffic, at most every 2 minutes.
     if !refreshing, Date().timeIntervalSince(lastRefresh) >= 120 {
       refresh(from: loc.coordinate, to: dest.coordinate)
     }
@@ -182,6 +210,8 @@ final class TripTracker: NSObject, CLLocationManagerDelegate {
   private func arrive() {
     stopFollowing()
     state["arrived"] = true
+    state["arrivedAt"] = Date()
+    state["milesLeft"] = 0.0
     store.set(true, forKey: "commute.trip.arrived")
     // The card stays 15 minutes for the arrival text, then goes away by itself.
     if #available(iOS 16.2, *) {
@@ -203,6 +233,11 @@ final class TripTracker: NSObject, CLLocationManagerDelegate {
       let seconds = now.expectedTravelTime
       let eta = Date().addingTimeInterval(seconds)
       self.state["eta"] = eta
+      // Once "Arriving" shows, don't flip back: road miles run a bit longer than straight-line ones.
+      let roadMiles = now.distance / 1609.34
+      let shown = self.state["milesLeft"] as? Double ?? 99
+      if shown >= 1 || roadMiles < shown { self.state["milesLeft"] = roadMiles }
+      if (self.state["totalMiles"] as? Double ?? 0) <= 0 { self.state["totalMiles"] = now.distance / 1609.34 }
       self.deadline = min(self.deadline, eta.addingTimeInterval(30 * 60))
       // Same trip at 3 AM ≈ no traffic. The difference is the delay (same rule as the app).
       if let quiet = try? await Self.route(from: from, to: to, departing: Self.nextQuietTime()) {
@@ -235,14 +270,22 @@ final class TripTracker: NSObject, CLLocationManagerDelegate {
       delayMin: state["delayMin"] as? Int ?? 0,
       textedLine: state["textedLine"] as? String ?? "",
       arrived: state["arrived"] as? Bool ?? false,
-      arrivedLine: state["arrivedLine"] as? String ?? ""
+      arrivedLine: state["arrivedLine"] as? String ?? "",
+      milesLeft: state["milesLeft"] as? Double ?? 0,
+      totalMiles: state["totalMiles"] as? Double ?? 0,
+      arrivedAt: state["arrivedAt"] as? Date,
+      symbol: state["symbol"] as? String ?? "mappin",
+      colorHex: state["colorHex"] as? String ?? "#5AA9FF",
+      deepHex: state["deepHex"] as? String ?? "#16324F"
     )
   }
 
   private func push() {
     guard #available(iOS 16.2, *) else { return }
     let c = content()
-    let stale = deadline == .distantFuture ? nil : deadline
+    // Stale at the arrival time, so "Arriving" shows on time without the app.
+    let eta = state["eta"] as? Date ?? deadline
+    let stale: Date? = deadline == .distantFuture ? nil : min(eta, deadline)
     for activity in Activity<TripActivityAttributes>.activities where activity.activityState == .active {
       Task { await activity.update(ActivityContent(state: c, staleDate: stale)) }
     }

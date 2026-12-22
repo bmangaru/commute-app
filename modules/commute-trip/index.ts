@@ -14,12 +14,18 @@ export interface TripCard {
   trafficLabel: string;
   trafficHex: string;
   delayMin: number;
-  /** "Texted Mom & Dad: “I'm leaving home”" or "Not texted yet" */
+  /** "Texted Mom & Dad", or "" when no start text was sent. */
   textedLine: string;
-  /** "Tap to text Mom & Dad: “I am at school”" */
+  /** "Tap to text “I am at school”" */
   arrivedLine: string;
   /** "I am at school": what the Messages sheet opens with after you tap the card. */
   arrivedMessage: string;
+  /** Round 25: the whole drive in miles (for the progress bar). */
+  totalMiles?: number;
+  /** The place's icon as an SF Symbol ("graduationcap.fill") and its colours. */
+  symbol?: string;
+  colorHex?: string;
+  deepHex?: string;
 }
 
 type NativeModule = {
