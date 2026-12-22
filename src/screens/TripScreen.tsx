@@ -33,6 +33,7 @@ const SYMBOLS: Record<PlaceIcon, string> = {
   school: 'graduationcap.fill',
   home: 'house.fill',
   cart: 'cart.fill',
+  gas: 'fuelpump.fill',
   briefcase: 'briefcase.fill',
   barbell: 'dumbbell.fill',
   pin: 'mappin',

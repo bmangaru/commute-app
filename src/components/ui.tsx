@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import React from 'react';
 import { Pressable, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
 import { C, ICONS } from '../theme';
@@ -17,6 +17,13 @@ export function Divider() {
   return <View style={s.divider} />;
 }
 
+/** A place's icon. Gas comes from Material Community Icons; the rest are Ionicons. */
+export function PlaceGlyph({ icon, size, color }: { icon: PlaceIcon; size: number; color: string }) {
+  const i = ICONS[icon] ?? ICONS.pin;
+  if (icon === 'gas') return <MaterialCommunityIcons name={i.name as any} size={size} color={color} />;
+  return <Ionicons name={i.name as any} size={size} color={color} />;
+}
+
 export function PlaceBadge({ icon, size = 32, solid = false }: { icon: PlaceIcon; size?: number; solid?: boolean }) {
   const i = ICONS[icon] ?? ICONS.pin;
   return (
@@ -30,7 +37,7 @@ export function PlaceBadge({ icon, size = 32, solid = false }: { icon: PlaceIcon
         justifyContent: 'center',
       }}
     >
-      <Ionicons name={i.name as any} size={size * 0.55} color={solid ? C.bg : i.color} />
+      <PlaceGlyph icon={icon} size={size * 0.55} color={solid ? C.bg : i.color} />
     </View>
   );
 }

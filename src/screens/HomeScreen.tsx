@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActionSheetIOS, Alert, Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { interpolate, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import MapView, { Marker } from 'react-native-maps';
@@ -10,7 +10,7 @@ import { MiniPlayer } from '../components/NowPlaying';
 import { useMusic } from '../music';
 import { ensureCoords } from '../actions';
 import { ALERT_STYLE, getNearbyAlerts, minutesAgo, RoadAlert, sortByDistance } from '../alerts';
-import { Card, Divider, SectionLabel, s as ui } from '../components/ui';
+import { Card, Divider, PlaceGlyph, SectionLabel, s as ui } from '../components/ui';
 import { formatDuration, getHere, milesBetween } from '../geo';
 import { newId, useSettings } from '../storage';
 import { C, ICONS } from '../theme';
@@ -27,6 +27,8 @@ type Props = {
   onSearch: () => void;
   onSetup: () => void;
   onAddPlace: () => void;
+  /** Open a saved place in the editor. */
+  onEditPlace: (placeId: string) => void;
   onMusic: () => void;
   /** This page is the one on screen (nothing on top of it). */
   active: boolean;
@@ -42,7 +44,7 @@ const PEEK = 92;
 const FALLBACK = { latitude: 41.13, longitude: -73.79 };
 const ZOOM = { latitudeDelta: 0.12, longitudeDelta: 0.12 };
 
-export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, onSetup, onAddPlace, onMusic, active, onMapOpen, onPage }: Props) {
+export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, onSetup, onAddPlace, onEditPlace, onMusic, active, onMapOpen, onPage }: Props) {
   const { settings, update } = useSettings();
   const insets = useSafeAreaInsets();
   const mapRef = useRef<MapView>(null);
@@ -208,6 +210,39 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
     }
   };
 
+  /** A place's menu (hold its circle, or tap its pin): start a trip, edit, delete. */
+  const placeMenu = (p: Place, withTrip: boolean) => {
+    haptic.thud();
+    const options = [...(withTrip ? [`Start trip to ${p.name}`] : []), `Edit ${p.name}`, `Delete ${p.name}`, 'Cancel'];
+    ActionSheetIOS.showActionSheetWithOptions(
+      { options, destructiveButtonIndex: options.length - 2, cancelButtonIndex: options.length - 1, userInterfaceStyle: 'dark' },
+      (i) => {
+        const pick = options[i];
+        if (pick.startsWith('Start trip')) onStart(p);
+        else if (pick.startsWith('Edit')) onEditPlace(p.id);
+        else if (pick.startsWith('Delete')) confirmDelete(p);
+      },
+    );
+  };
+
+  const confirmDelete = (p: Place) => {
+    if (settings.places.length <= 1) {
+      Alert.alert('Keep at least one place', 'Add another place first, then you can delete this one.');
+      return;
+    }
+    Alert.alert(`Delete ${p.name}?`, 'It comes off Your places and the map.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          haptic.thud();
+          update((st) => ({ ...st, places: st.places.filter((x) => x.id !== p.id) }));
+        },
+      },
+    ]);
+  };
+
   /** Tapped one of Apple's store / place icons on the map: its place card. */
   const openPoi = async (poi: { name?: string; coordinate?: LatLng }) => {
     if (!poi?.coordinate) return;
@@ -267,10 +302,8 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
             <Marker
               key={`place-${p.id}`}
               coordinate={{ latitude: p.latitude, longitude: p.longitude }}
-              onPress={() => {
-                haptic.tap();
-                onStart(p);
-              }}
+              // Tap a pin for its menu: start a trip, edit or delete.
+              onPress={() => placeMenu(p, true)}
               tracksViewChanges={false}
               // The pin's tip is the exact spot, so it stands above your blue dot instead of under it.
               anchor={{ x: 0.5, y: 1 }}
@@ -279,7 +312,7 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
               <View style={s.teardropBox}>
                 <View style={[s.teardrop, { backgroundColor: i.color }]}>
                   <View style={{ transform: [{ rotate: '-45deg' }] }}>
-                    <Ionicons name={i.name as any} size={12} color={C.bg} />
+                    <PlaceGlyph icon={p.icon} size={12} color={C.bg} />
                   </View>
                 </View>
               </View>
@@ -378,9 +411,16 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
                 const i = ICONS[p.icon] ?? ICONS.pin;
                 return (
                   <Animated.View key={p.id} entering={rowIn} exiting={rowOut} layout={rowMove}>
-                  <Pressable accessibilityRole="button" onPress={() => { haptic.tap(); onStart(p); }} style={s.place}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityHint="Hold to edit or delete"
+                    onPress={() => { haptic.tap(); onStart(p); }}
+                    onLongPress={() => placeMenu(p, false)}
+                    delayLongPress={350}
+                    style={s.place}
+                  >
                     <View style={[s.placeCircle, { backgroundColor: i.color }]}>
-                      <Ionicons name={i.name as any} size={26} color={C.bg} />
+                      <PlaceGlyph icon={p.icon} size={26} color={C.bg} />
                     </View>
                     <Text style={s.placeName} numberOfLines={1}>{p.name}</Text>
                     <Text style={s.placeEta}>{formatDuration(etas[p.id])}</Text>

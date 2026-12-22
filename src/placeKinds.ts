@@ -14,7 +14,7 @@ const KINDS: Record<string, Kind> = {
   FitnessCenter: { icon: 'barbell', color: '#C59BFF', placeIcon: 'barbell' },
   School: { icon: 'school', color: '#8E7CFF', placeIcon: 'school' },
   University: { icon: 'school', color: '#8E7CFF', placeIcon: 'school' },
-  GasStation: { icon: 'car', color: '#5AA9FF', placeIcon: 'pin' },
+  GasStation: { icon: 'car', color: '#4FD1C5', placeIcon: 'gas' },
   EVCharger: { icon: 'flash', color: '#34C759', placeIcon: 'pin' },
   Restaurant: { icon: 'restaurant', color: '#FF9F45', placeIcon: 'pin' },
   Cafe: { icon: 'cafe', color: '#FF9F45', placeIcon: 'pin' },

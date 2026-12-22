@@ -24,6 +24,8 @@ export const ICONS: Record<PlaceIcon, { name: string; color: string; deep: strin
   school: { name: 'school-outline', color: C.blue, deep: C.blueDeep, label: 'School' },
   home: { name: 'home-outline', color: C.orange, deep: C.orangeDeep, label: 'Home' },
   cart: { name: 'cart-outline', color: '#5FD47E', deep: C.greenDeep, label: 'Store' },
+  // Ionicons has no gas pump, so this one comes from Material Community Icons (see PlaceGlyph).
+  gas: { name: 'gas-station-outline', color: '#4FD1C5', deep: '#173A38', label: 'Gas' },
   briefcase: { name: 'briefcase-outline', color: C.purple, deep: C.purpleDeep, label: 'Work' },
   barbell: { name: 'barbell-outline', color: C.purple, deep: C.purpleDeep, label: 'Gym' },
   pin: { name: 'location-outline', color: C.faint, deep: C.line, label: 'Other' },

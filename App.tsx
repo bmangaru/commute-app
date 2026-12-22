@@ -251,6 +251,7 @@ function TabPager({ tab, onTab, nav, bottomInset, covered }: { tab: Tab; onTab: 
             onSetup={openSetup}
             onMusic={() => nav.open({ name: 'music' })}
             onAddPlace={() => nav.open({ name: 'editPlace', placeId: null })}
+            onEditPlace={(placeId) => nav.open({ name: 'editPlace', placeId })}
           />
         </View>
         <View style={{ width }}>
