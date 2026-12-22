@@ -142,7 +142,7 @@ function useArrivalTextLink(contacts: Parameters<typeof sendCheckIn>[0]) {
   const contactsRef = useRef(contacts);
   contactsRef.current = contacts;
   useEffect(() => {
-    const handle = async (url: string | null) => {
+    const handle = async (url?: string | null) => {
       if (!url || !url.includes('text-arrived')) return;
       const card = readTripCard();
       if (!card?.arrivedMessage) return;

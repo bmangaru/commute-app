@@ -20,9 +20,12 @@ struct TripActivityAttributes: ActivityAttributes {
     var arrived: Bool
     /// "Tap to text “I am at school”"
     var arrivedLine: String
-    /// Round 25: miles left and the whole trip's miles (for the progress bar and "Arriving").
+    /// Road miles left (shown on the card) and the whole drive's road miles.
     var milesLeft: Double
     var totalMiles: Double
+    /// Round 26: how far along you are, 0–1, from straight-line distance now vs. at the start
+    /// (like against like, so it starts empty and fills as you get closer).
+    var progress: Double
     /// When you got there.
     var arrivedAt: Date?
     /// The place's icon (SF Symbol) and colours, like its circle in "Your places".

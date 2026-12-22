@@ -78,7 +78,8 @@ private struct LockScreenTrip: View {
 
   var body: some View {
     let state = context.state
-    let arriving = !state.arrived && (state.milesLeft > 0 && state.milesLeft < 1 || context.isStale || state.eta <= Date())
+    // Close and past halfway, so a short trip (like the gym) starts out on the Driving look.
+    let arriving = !state.arrived && state.milesLeft > 0 && state.milesLeft < 1 && state.progress >= 0.5
     Group {
       if state.arrived {
         Arrived(state: state, destination: context.attributes.destination)
@@ -114,7 +115,7 @@ private struct Progress: View {
   let state: TripActivityAttributes.ContentState
   let color: Color
   var body: some View {
-    let done = state.totalMiles > 0 ? min(1, max(0.03, 1 - state.milesLeft / state.totalMiles)) : 0.03
+    let done = min(1, max(0.03, state.progress))
     GeometryReader { g in
       ZStack(alignment: .leading) {
         Capsule().fill(track)
@@ -170,6 +171,7 @@ private struct Driving: View {
   }
 }
 
+/// Close: the big number is the road distance left (always right), with the arrival time small under it.
 private struct Arriving: View {
   let state: TripActivityAttributes.ContentState
   let destination: String
@@ -179,24 +181,20 @@ private struct Arriving: View {
         Tile(symbol: state.symbol, color: green, deep: greenDeep)
         VStack(alignment: .leading, spacing: 2) {
           Text("Arriving at \(destination)").font(.system(size: 17, weight: .bold)).foregroundColor(text).lineLimit(1)
-          Text(state.milesLeft > 0 ? "\(miles(state.milesLeft)) · \(state.trafficLabel.lowercased()) traffic" : "Almost there")
+          Text("\(state.trafficLabel) traffic")
             .font(.system(size: 15))
             .foregroundColor(sub)
             .lineLimit(1)
         }
         Spacer(minLength: 4)
         VStack(alignment: .trailing, spacing: 0) {
-          if state.eta > Date() {
-            Text(timerInterval: Date()...state.eta, countsDown: true)
-              .font(.system(size: 36, weight: .heavy, design: .rounded))
-              .monospacedDigit()
-              .foregroundColor(green)
-              .multilineTextAlignment(.trailing)
-              .frame(maxWidth: 110, alignment: .trailing)
-            Text("left").font(.system(size: 12)).foregroundColor(sub)
-          } else {
-            Text("Now").font(.system(size: 30, weight: .heavy, design: .rounded)).foregroundColor(green)
-          }
+          Text(miles(state.milesLeft))
+            .font(.system(size: 34, weight: .heavy, design: .rounded))
+            .monospacedDigit()
+            .foregroundColor(green)
+            .minimumScaleFactor(0.7)
+            .lineLimit(1)
+          Text("arrive \(clock(state.eta))").font(.system(size: 12)).foregroundColor(sub)
         }
       }
       Progress(state: state, color: green)
