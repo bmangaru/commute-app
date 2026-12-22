@@ -8,7 +8,24 @@ export type DriveRoute = {
   coordinates: { latitude: number; longitude: number }[];
 };
 
-export type FoundPlace = { name: string; address: string; latitude: number; longitude: number };
+export type FoundPlace = {
+  name: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  /** Round 24: lets Apple's place card open this exact place. */
+  key?: string;
+  /** Apple's place type, e.g. "MKPOICategoryStore", "MKPOICategoryFitnessCenter". */
+  category?: string;
+  phone?: string;
+  url?: string;
+};
+
+/** One Apple Maps suggestion as you type. "query" rows are "Lowe's · Search Nearby". */
+export type Suggestion = { index: number; title: string; subtitle: string; kind: 'place' | 'query' };
+
+/** An official weather warning (National Weather Service in the US). */
+export type WeatherAlert = { summary: string; source?: string; region?: string; severity?: string; url?: string };
 
 export type Precip = 'none' | 'rain' | 'snow' | 'sleet' | 'hail' | 'mixed';
 
@@ -46,7 +63,7 @@ export type Weather = {
   isDaylight: boolean;
   hourly: HourWeather[];
   daily: DayWeather[];
-  alerts: string[];
+  alerts: WeatherAlert[];
   attributionLogo?: string;
   attributionUrl?: string;
 };
@@ -74,6 +91,9 @@ type NativeModule = {
   getDriveRoute?(fromLat: number, fromLng: number, toLat: number, toLng: number): Promise<DriveRoute>;
   searchPlaces?(query: string, lat: number, lng: number): Promise<FoundPlace[]>;
   getWeather?(lat: number, lng: number): Promise<Weather>;
+  searchSuggest?(fragment: string, lat: number, lng: number): Promise<{ query: string; items: Suggestion[] }>;
+  searchResolve?(title: string, subtitle: string, lat: number, lng: number): Promise<FoundPlace[]>;
+  showPlaceCard?(key: string | null, name: string, lat: number, lng: number): Promise<string>;
 };
 
 // Missing in Expo Go (it only exists in your own TestFlight build), so the app
@@ -83,6 +103,7 @@ const Native = requireOptionalNativeModule<NativeModule>('CommuteRoute');
 export const isRouteAvailable = typeof Native?.getDriveRoute === 'function';
 export const isSearchAvailable = typeof Native?.searchPlaces === 'function';
 export const isWeatherAvailable = typeof Native?.getWeather === 'function';
+export const isSuggestAvailable = typeof Native?.searchSuggest === 'function';
 
 type LatLng = { latitude: number; longitude: number };
 
@@ -104,11 +125,43 @@ export async function searchPlaces(query: string, near: LatLng): Promise<FoundPl
   }
 }
 
+/** Apple Maps suggestions for what you've typed so far. null = not in this build. */
+export async function searchSuggest(fragment: string, near: LatLng): Promise<{ query: string; items: Suggestion[] } | null> {
+  if (!Native?.searchSuggest) return null;
+  try {
+    return await Native.searchSuggest(fragment, near.latitude, near.longitude);
+  } catch {
+    return { query: fragment, items: [] };
+  }
+}
+
+/** The places behind a suggestion: one place, or every nearby location for "Search Nearby". */
+export async function searchResolve(s: { title: string; subtitle: string }, near: LatLng): Promise<FoundPlace[]> {
+  try {
+    if (Native?.searchResolve) return await Native.searchResolve(s.title, s.subtitle, near.latitude, near.longitude);
+    return (await searchPlaces(s.title, near)) ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** Apple's place card with Start trip / Save as place. 'unavailable' before iOS 18 or in older builds. */
+export async function showPlaceCard(p: { key?: string; name: string; latitude: number; longitude: number }): Promise<'trip' | 'save' | 'close' | 'unavailable'> {
+  if (!Native?.showPlaceCard) return 'unavailable';
+  try {
+    return (await Native.showPlaceCard(p.key ?? null, p.name, p.latitude, p.longitude)) as any;
+  } catch {
+    return 'unavailable';
+  }
+}
+
 export async function getWeather(at: LatLng): Promise<Weather | null> {
   if (!Native?.getWeather) return null;
   try {
     const w = await Native.getWeather(at.latitude, at.longitude);
-    return { ...w, hourly: w.hourly ?? [], daily: w.daily ?? [], alerts: w.alerts ?? [] };
+    // Builds before round 24 sent warnings as plain text.
+    const alerts = (w.alerts ?? []).map((a: WeatherAlert | string) => (typeof a === 'string' ? { summary: a } : a));
+    return { ...w, hourly: w.hourly ?? [], daily: w.daily ?? [], alerts };
   } catch {
     return null;
   }

@@ -69,7 +69,7 @@ export function hazardWhen(h: Hazard) {
 /** Short line for the weather pill, e.g. "Ice after 6 PM" or "Mostly cloudy". */
 export function weatherLine(w: Weather): string {
   const first = getHazards(w)[0];
-  if (w.alerts.length) return w.alerts[0];
+  if (w.alerts.length) return w.alerts[0].summary;
   if (first) {
     const info = HAZARD_INFO[first.kind];
     return first.start <= Date.now() + HOUR / 2 ? `${info.word} now` : `${info.word} after ${hourLabel(first.start)}`;
@@ -123,4 +123,41 @@ export function weatherSummary(w: Weather): string | null {
   const worst = hazards.find((h) => h.kind === 'ice') ?? hazards.find((h) => h.kind === 'snow') ?? hazards.find((h) => h.kind === 'hail');
   const tip = worst ? ` ${HAZARD_INFO[worst.kind].tip}` : '';
   return `${parts.join('. ')}.${tip}`;
+}
+
+// ---- When a warning ends ----
+// Apple gives the warning and a link, but not its end time. The National Weather Service
+// does, for the same warnings, so Commute asks it by location and matches them by name.
+
+export type AlertEnds = Record<string, number>;
+
+export async function getAlertEnds(at: { latitude: number; longitude: number }): Promise<AlertEnds> {
+  try {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 8000);
+    const res = await fetch(`https://api.weather.gov/alerts/active?point=${at.latitude.toFixed(4)},${at.longitude.toFixed(4)}`, {
+      headers: { Accept: 'application/geo+json', 'User-Agent': 'Commute iOS app (personal use)' },
+      signal: ctl.signal,
+    });
+    clearTimeout(t);
+    if (!res.ok) return {};
+    const data = await res.json();
+    const out: AlertEnds = {};
+    for (const f of data.features ?? []) {
+      const event: string = f.properties?.event ?? '';
+      const ends = Date.parse(f.properties?.ends ?? f.properties?.expires ?? '');
+      if (event && ends) out[event.toLowerCase()] = Math.max(out[event.toLowerCase()] ?? 0, ends);
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** "Until 7 PM" today, "Until 7 PM Thu" on another day. */
+export function untilLabel(t: number) {
+  const d = new Date(t);
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: d.getMinutes() ? '2-digit' : undefined });
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return `Until ${time}${sameDay ? '' : ` ${d.toLocaleDateString('en-US', { weekday: 'short' })}`}`;
 }

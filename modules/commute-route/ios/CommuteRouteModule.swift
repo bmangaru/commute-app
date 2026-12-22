@@ -7,7 +7,7 @@ import WeatherKit
 /// Apple-only data for Commute:
 /// - getDriveRoute: drive time leaving now (live traffic), the usual time with light
 ///   traffic (for "+N min"), and the route line
-/// - searchPlaces: Apple Maps place search ("stop & shop") near you
+/// - searchPlaces / searchSuggest / searchResolve / showPlaceCard: Apple Maps search and place cards (PlaceSearch.swift)
 /// - getWeather: Apple Weather now, the next 12 hours and the next 3 days
 /// - music*: plays a playlist from the iPhone's own music library with a no-repeat shuffle
 public class CommuteRouteModule: Module {
@@ -116,24 +116,26 @@ public class CommuteRouteModule: Module {
     }
 
     AsyncFunction("searchPlaces") { (query: String, lat: Double, lng: Double) async throws -> [[String: Any]] in
-      let request = MKLocalSearch.Request()
-      request.naturalLanguageQuery = query
-      request.region = MKCoordinateRegion(
-        center: CLLocationCoordinate2D(latitude: lat, longitude: lng),
-        latitudinalMeters: 60_000,
-        longitudinalMeters: 60_000
-      )
-      request.resultTypes = [.pointOfInterest, .address]
+      try await PlaceSearch.shared.search(query, near: CLLocationCoordinate2D(latitude: lat, longitude: lng))
+    }
 
-      let response = try await MKLocalSearch(request: request).start()
-      return response.mapItems.prefix(12).map { item in
-        let c = item.placemark.coordinate
-        return [
-          "name": item.name ?? query,
-          "address": item.placemark.title ?? "",
-          "latitude": c.latitude,
-          "longitude": c.longitude,
-        ]
+    // Round 24: Apple Maps suggestions as you type, including "Search Nearby" rows.
+    AsyncFunction("searchSuggest") { (fragment: String, lat: Double, lng: Double) async -> [String: Any] in
+      let items = await PlaceSearch.shared.suggest(fragment, near: CLLocationCoordinate2D(latitude: lat, longitude: lng))
+      return ["query": fragment, "items": items]
+    }
+
+    // The places behind a suggestion: one place, or every nearby location for "Search Nearby".
+    AsyncFunction("searchResolve") { (title: String, subtitle: String, lat: Double, lng: Double) async throws -> [[String: Any]] in
+      try await PlaceSearch.shared.resolve(title: title, subtitle: subtitle, near: CLLocationCoordinate2D(latitude: lat, longitude: lng))
+    }
+
+    // Apple's place card (iOS 18+) with Start trip / Save as place. Resolves "trip", "save", "close" or "unavailable".
+    AsyncFunction("showPlaceCard") { (key: String?, name: String, lat: Double, lng: Double, promise: Promise) in
+      Task { @MainActor in
+        await PlaceSearch.shared.showCard(key: key, name: name, near: CLLocationCoordinate2D(latitude: lat, longitude: lng)) { action in
+          promise.resolve(action)
+        }
       }
     }
 
@@ -186,8 +188,16 @@ public class CommuteRouteModule: Module {
         "isDaylight": current.isDaylight,
         "hourly": hourly,
         "daily": daily,
-        // Official National Weather Service warnings, when there are any.
-        "alerts": (weather.weatherAlerts ?? []).map { $0.summary },
+        // Official warnings (National Weather Service in the US), with a link to the full details.
+        "alerts": (weather.weatherAlerts ?? []).map { alert -> [String: Any] in
+          [
+            "summary": alert.summary,
+            "source": alert.source,
+            "region": alert.region ?? "",
+            "severity": String(describing: alert.severity),
+            "url": alert.detailsURL.absoluteString,
+          ]
+        },
       ]
 
       // Apple requires showing its Weather mark and a link to its data sources.

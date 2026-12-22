@@ -5,14 +5,14 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { interpolate, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import MapView, { Marker } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getDriveRoute, getWeather, isMusicAvailable, Weather } from '../../modules/commute-route';
+import { getDriveRoute, getWeather, isMusicAvailable, showPlaceCard, Weather } from '../../modules/commute-route';
 import { MiniPlayer } from '../components/NowPlaying';
 import { useMusic } from '../music';
 import { ensureCoords } from '../actions';
 import { ALERT_STYLE, getNearbyAlerts, minutesAgo, RoadAlert, sortByDistance } from '../alerts';
 import { Card, Divider, SectionLabel, s as ui } from '../components/ui';
 import { formatDuration, getHere, milesBetween } from '../geo';
-import { useSettings } from '../storage';
+import { newId, useSettings } from '../storage';
 import { C, ICONS } from '../theme';
 import type { LatLng, Place } from '../types';
 import { isWarning, weatherLine } from '../weather';
@@ -208,6 +208,21 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
     }
   };
 
+  /** Tapped one of Apple's store / place icons on the map: its place card. */
+  const openPoi = async (poi: { name?: string; coordinate?: LatLng }) => {
+    if (!poi?.coordinate) return;
+    haptic.tap();
+    const name = (poi.name ?? '').split('\n')[0];
+    const f = { name, address: '', latitude: poi.coordinate.latitude, longitude: poi.coordinate.longitude };
+    const action = await showPlaceCard(f);
+    const place: Place = { id: newId(), name, address: name, latitude: f.latitude, longitude: f.longitude, icon: 'pin' };
+    if (action === 'trip') onStart(place);
+    else if (action === 'save') {
+      haptic.success();
+      update((st) => ({ ...st, places: [...st.places, { ...place, icon: 'cart' }] }));
+    }
+  };
+
   // Where Apple's "Maps · Legal" label sits: bottom left, just above the sheet (it rides with it).
   const legalBottom = (mapOpen ? PEEK : sheetH) + bottomInset + 6;
 
@@ -240,7 +255,31 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
         mapPadding={{ top: 0, right: 0, bottom: sheetH + bottomInset, left: 0 }}
         // Moves only Apple's label, not the map.
         legalLabelInsets={{ top: 0, right: 0, bottom: legalBottom, left: 14 }}
+        // Zoomed in, Apple's own store / gas / park icons show; tapping one opens its place card.
+        showsPointsOfInterests
+        onPoiClick={(e) => openPoi(e.nativeEvent)}
       >
+        {/* Your places, always on the map in their own colors. Tap one to start a trip. */}
+        {settings.places.map((p) => {
+          if (p.latitude == null || p.longitude == null) return null;
+          const i = ICONS[p.icon] ?? ICONS.pin;
+          return (
+            <Marker
+              key={`place-${p.id}`}
+              coordinate={{ latitude: p.latitude, longitude: p.longitude }}
+              onPress={() => {
+                haptic.tap();
+                onStart(p);
+              }}
+              tracksViewChanges={false}
+              anchor={{ x: 0.5, y: 0.5 }}
+            >
+              <View style={[s.placePin, { backgroundColor: i.color }]}>
+                <Ionicons name={i.name as any} size={16} color={C.bg} />
+              </View>
+            </Marker>
+          );
+        })}
         {alerts.map((a) => {
           const st = ALERT_STYLE[a.kind];
           return (
@@ -435,6 +474,7 @@ const s = StyleSheet.create({
   pillText: { color: '#BFE9FF', fontSize: 13, flexShrink: 1 },
   btnStack: { borderRadius: 14, backgroundColor: C.bg },
   mapBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  placePin: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: C.bg },
   pin: { width: 30, height: 30, borderRadius: 15, borderWidth: 3, borderColor: C.bg, alignItems: 'center', justifyContent: 'center' },
   sheet: {
     position: 'absolute',

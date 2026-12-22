@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Chip, Field, IconButton, PlaceBadge, SectionLabel } from '../components/ui';
-import { searchPlaces } from '../../modules/commute-route';
-import { geocode, getHere } from '../geo';
+import { Button, Card, Chip, Divider, Field, IconButton, PlaceBadge, SectionLabel } from '../components/ui';
+import { FoundPlace, searchPlaces, searchResolve, Suggestion } from '../../modules/commute-route';
+import { FoundRow, SuggestionRow, useSuggestions } from '../components/PlaceSearch';
+import { kindOf, shortAddress } from '../placeKinds';
+import { geocode, getHere, milesBetween } from '../geo';
 import { newId, useSettings } from '../storage';
 import { C, ICONS } from '../theme';
-import type { Place, PlaceIcon } from '../types';
+import type { LatLng, Place, PlaceIcon } from '../types';
 import * as haptic from '../haptics';
 
 export default function PlaceEditor({ placeId, onClose }: { placeId: string | null; onClose: () => void }) {
@@ -24,6 +26,45 @@ export default function PlaceEditor({ placeId, onClose }: { placeId: string | nu
     },
   );
   const [saving, setSaving] = useState(false);
+
+  // Apple Maps suggestions under the Address box while you type in it.
+  const [here, setHere] = useState<LatLng | null>(null);
+  const [typing, setTyping] = useState(false);
+  const [picked, setPicked] = useState<string | null>(existing?.latitude != null ? existing.address : null);
+  const [nearby, setNearby] = useState<FoundPlace[] | null>(null);
+  useEffect(() => {
+    getHere().then(setHere);
+  }, []);
+  const lookingUp = typing && draft.address !== picked && !nearby;
+  const { suggestions, found } = useSuggestions(lookingUp ? draft.address : '', here);
+
+  /** Fill the place in from an Apple Maps result: exact spot, address, and a name if empty. */
+  const applyPlace = (f: FoundPlace) => {
+    haptic.tap();
+    const address = shortAddress(f.address || f.name);
+    setPicked(address);
+    setNearby(null);
+    setTyping(false);
+    setDraft((d) => ({
+      ...d,
+      address,
+      latitude: f.latitude,
+      longitude: f.longitude,
+      name: d.name.trim() ? d.name : f.name,
+      icon: existing ? d.icon : kindOf(f).placeIcon,
+    }));
+  };
+
+  const pickSuggestion = async (sg: Suggestion) => {
+    haptic.tap();
+    const near = here ?? { latitude: 41.7, longitude: -73.92 };
+    const list = await searchResolve(sg, near);
+    if (sg.kind === 'query' || list.length > 1) {
+      setNearby([...list].sort((a, b) => milesBetween(near, a) - milesBetween(near, b)));
+    } else if (list[0]) {
+      applyPlace(list[0]);
+    }
+  };
   const edit = (patch: Partial<Place>) => setDraft((d) => ({ ...d, ...patch }));
 
   const save = async () => {
@@ -35,7 +76,8 @@ export default function PlaceEditor({ placeId, onClose }: { placeId: string | nu
     setSaving(true);
     let next = draft;
     // Look the address up again if it's new or changed.
-    if (!existing || existing.address !== draft.address || draft.latitude == null) {
+    const fromApple = picked === draft.address && draft.latitude != null;
+    if (!fromApple && (!existing || existing.address !== draft.address || draft.latitude == null)) {
       let found = await geocode(draft.address);
       if (!found) {
         // Names like "Pace University, Pleasantville" work better with place search.
@@ -90,10 +132,46 @@ export default function PlaceEditor({ placeId, onClose }: { placeId: string | nu
           <Field
             label="Address"
             value={draft.address}
-            onChangeText={(v) => edit({ address: v })}
-            placeholder="Street, town, state"
+            onChangeText={(v) => {
+              setTyping(true);
+              setNearby(null);
+              edit({ address: v, latitude: v === picked ? draft.latitude : null, longitude: v === picked ? draft.longitude : null });
+            }}
+            placeholder="Search a place or type an address"
             autoCorrect={false}
           />
+
+          {/* Apple Maps suggestions: tap one to fill in the exact spot. */}
+          {nearby ? (
+            <Card>
+              {nearby.length ? (
+                nearby.map((f, i) => (
+                  <View key={`${f.latitude},${f.longitude},${i}`}>
+                    {i > 0 ? <Divider /> : null}
+                    <FoundRow f={f} here={here} onPress={() => applyPlace(f)} />
+                  </View>
+                ))
+              ) : (
+                <Text style={{ color: C.sub, padding: 16 }}>Nothing found near you</Text>
+              )}
+            </Card>
+          ) : lookingUp && (suggestions.length || found.length) ? (
+            <Card>
+              {suggestions.length
+                ? suggestions.slice(0, 8).map((sg, i) => (
+                    <View key={`${sg.title}|${sg.subtitle}|${i}`}>
+                      {i > 0 ? <Divider /> : null}
+                      <SuggestionRow s={sg} onPress={() => pickSuggestion(sg)} />
+                    </View>
+                  ))
+                : found.slice(0, 8).map((f, i) => (
+                    <View key={`${f.latitude},${f.longitude},${i}`}>
+                      {i > 0 ? <Divider /> : null}
+                      <FoundRow f={f} here={here} onPress={() => applyPlace(f)} />
+                    </View>
+                  ))}
+            </Card>
+          ) : null}
 
           <SectionLabel>Icon</SectionLabel>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>

@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { Weather } from '../../modules/commute-route';
 import { C } from '../theme';
-import { hourLabel, iconFor, prettyCondition, weatherSummary } from '../weather';
+import { AlertEnds, getAlertEnds, hourLabel, iconFor, prettyCondition, untilLabel, weatherSummary } from '../weather';
+import { getHere } from '../geo';
 import { Card, Divider, s as ui } from './ui';
 import Animated from 'react-native-reanimated';
 import * as haptic from '../haptics';
@@ -53,6 +54,17 @@ export default function WeatherPanel({ w, showAlerts = true }: { w: Weather; sho
   const summary = weatherSummary(w);
   const today = w.daily[0];
   const [view, setView] = useState<View3>('temp');
+  // End times for the warnings (from the National Weather Service), when it answers.
+  const [ends, setEnds] = useState<AlertEnds>({});
+  const alertKey = w.alerts.map((a) => a.summary).join('|');
+  useEffect(() => {
+    if (!showAlerts || !w.alerts.length) return;
+    let live = true;
+    getHere().then((at) => at && getAlertEnds(at).then((e) => live && setEnds(e)));
+    return () => {
+      live = false;
+    };
+  }, [alertKey, showAlerts]);
   const pick = (v: View3) => {
     if (v === view) return;
     haptic.tick();
@@ -82,17 +94,32 @@ export default function WeatherPanel({ w, showAlerts = true }: { w: Weather; sho
         </View>
       </View>
 
-      {/* Official alerts (Weather screen only; Conditions shows NWS warnings at the top instead) */}
+      {/* Official warnings: tap for the full details from the National Weather Service. */}
       {showAlerts &&
-        w.alerts.map((a, i) => (
-          <View key={`a${i}`} style={st.alert}>
-            <Ionicons name="warning" size={22} color="#FF8A80" />
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={{ color: '#FFD3CF', fontSize: 15, fontWeight: '600' }}>{a}</Text>
-              <Text style={{ color: '#E0A9A3', fontSize: 13 }}>National Weather Service</Text>
-            </View>
-          </View>
-        ))}
+        w.alerts.map((a, i) => {
+          const end = ends[a.summary.toLowerCase()];
+          return (
+            <Pressable
+              key={`a${i}`}
+              accessibilityRole="link"
+              accessibilityHint="Opens the full warning"
+              disabled={!a.url}
+              onPress={() => {
+                haptic.tap();
+                if (a.url) Linking.openURL(a.url).catch(() => {});
+              }}
+              style={({ pressed }) => [st.alert, pressed && { opacity: 0.8 }]}
+            >
+              <Ionicons name="warning" size={22} color="#FF8A80" />
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={{ color: '#FFD3CF', fontSize: 16, fontWeight: '700' }}>{a.summary}</Text>
+                {end ? <Text style={{ color: '#FFD3CF', fontSize: 14 }}>{untilLabel(end)}</Text> : null}
+                <Text style={{ color: '#E0A9A3', fontSize: 13 }}>{a.source || 'National Weather Service'}</Text>
+              </View>
+              {a.url ? <Ionicons name="chevron-forward" size={18} color="#E0A9A3" style={{ alignSelf: 'center' }} /> : null}
+            </Pressable>
+          );
+        })}
 
       {/* Next 24 hours, with a summary on top only when rain, snow or ice is coming */}
       <Card style={{ paddingVertical: 14 }}>

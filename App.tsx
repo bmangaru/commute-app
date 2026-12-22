@@ -106,7 +106,13 @@ function renderPage(page: Overlay, nav: Nav) {
     case 'trip':
       return <TripScreen key={page.place.id} place={page.place} onDone={nav.back} onMusic={() => nav.open({ name: 'music' })} />;
     case 'search':
-      return <SearchScreen onCancel={nav.back} onGo={(place) => nav.replace({ name: 'trip', place })} />;
+      return (
+        <SearchScreen
+          onCancel={nav.back}
+          onGo={(place) => nav.replace({ name: 'trip', place })}
+          onEditPlace={(placeId) => nav.open({ name: 'editPlace', placeId })}
+        />
+      );
     case 'weather':
       return <WeatherScreen initial={page.current} onBack={nav.back} />;
     case 'music':

@@ -20,13 +20,11 @@ import {
   ADVISORY_MAX_DAYS,
   Advisory,
   advisoryMiles,
-  getDutchessWarnings,
   getNysdotAdvisories,
   locateAdvisories,
   NEAR_MILES,
   NYSDOT_REGION8_URL,
   sortAdvisories,
-  WeatherWarning,
 } from '../news';
 import { useSettings } from '../storage';
 import { C } from '../theme';
@@ -43,7 +41,6 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
   const [here, setHere] = useState<LatLng | null>(null);
   const [alerts, setAlerts] = useState<RoadAlert[]>([]);
   const [alertsOn, setAlertsOn] = useState(false);
-  const [warnings, setWarnings] = useState<WeatherWarning[]>([]);
   // undefined = loading, null = NYSDOT couldn't be reached
   const [advisories, setAdvisories] = useState<Advisory[] | null | undefined>(undefined);
   const [showFarther, setShowFarther] = useState(false);
@@ -54,7 +51,6 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
   // Each source loads on its own, so a slow one can't hold up the others.
   const load = useCallback(async () => {
     await Promise.all([
-      getDutchessWarnings().then(setWarnings),
       getNysdotAdvisories().then(async (list) => setAdvisories(list ? await locateAdvisories(list) : list)),
     ]);
   }, []);
@@ -105,24 +101,6 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
           <IconButton name="settings-outline" label="Setup" onPress={onSetup} />
         </View>
 
-        {/* Alerts for the tab you're on: NWS warnings on Weather (only when there are some), 511NY on Traffic. */}
-        {filter === 'weather'
-          ? warnings.map((w) => (
-              <Pressable key={w.id} accessibilityRole="link" onPress={() => Linking.openURL(w.url).catch(() => {})} style={st.warning}>
-                <Ionicons name="warning" size={22} color="#FF8A80" />
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={{ color: '#FFD3CF', fontSize: 16, fontWeight: '700' }}>{w.event}</Text>
-                  {w.headline ? (
-                    <Text style={{ color: '#E0A9A3', fontSize: 13, lineHeight: 18 }} numberOfLines={3}>
-                      {w.headline}
-                    </Text>
-                  ) : null}
-                  <Text style={{ color: '#E0A9A3', fontSize: 12 }}>National Weather Service · Dutchess County</Text>
-                </View>
-              </Pressable>
-            ))
-          : null}
-
         {filter === 'roads' ? (
           <Pressable accessibilityRole="button" onPress={onShowAlerts} style={[st.alertBar, !alertsOn && { backgroundColor: C.card }]}>
             <Ionicons name={alertsOn && alerts.length ? 'warning-outline' : 'time-outline'} size={22} color={alertsOn && alerts.length ? C.orange : C.sub} />
@@ -151,13 +129,13 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
         ) : null}
 
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Chip label={warnings.length ? `Weather · ${warnings.length} warning${warnings.length > 1 ? 's' : ''}` : 'Weather'} selected={filter === 'weather'} onPress={() => setFilter('weather')} />
+          <Chip label={weather?.alerts.length ? `Weather · ${weather.alerts.length} warning${weather.alerts.length > 1 ? 's' : ''}` : 'Weather'} selected={filter === 'weather'} onPress={() => setFilter('weather')} />
           <Chip label="Roads" selected={filter === 'roads'} onPress={() => setFilter('roads')} />
         </View>
 
         {filter === 'weather' ? (
           weather ? (
-            <WeatherPanel w={weather} showAlerts={false} />
+            <WeatherPanel w={weather} />
           ) : weather === undefined ? (
             <ActivityIndicator color={C.sub} style={{ paddingVertical: 24 }} />
           ) : null
@@ -214,9 +192,7 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
         ) : null}
 
         <Text style={{ color: '#6B7482', fontSize: 12, textAlign: 'center', marginTop: 4 }}>
-          {filter === 'weather'
-            ? 'Warnings for Dutchess County from the National Weather Service.'
-            : 'Hudson Valley planned closures from NYSDOT, nearest to you first.'}{' '}
+          {filter === 'weather' ? '' : 'Hudson Valley planned closures from NYSDOT, nearest to you first. '}
           Pull down to refresh.
         </Text>
       </ScrollView>
