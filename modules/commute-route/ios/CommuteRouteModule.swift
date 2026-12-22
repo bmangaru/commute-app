@@ -148,7 +148,7 @@ public class CommuteRouteModule: Module {
       let now = Date()
       let hourly: [[String: Any]] = weather.hourlyForecast.forecast
         .filter { $0.date > now.addingTimeInterval(-3600) }
-        .prefix(12)
+        .prefix(24)
         .map { hour in
           [
             "time": hour.date.timeIntervalSince1970 * 1000,
@@ -157,10 +157,15 @@ public class CommuteRouteModule: Module {
             "precip": CommuteRouteModule.precipName(hour.precipitation),
             "chance": hour.precipitationChance,
             "isDaylight": hour.isDaylight,
+            "windMph": hour.wind.speed.converted(to: .milesPerHour).value,
+            "gustMph": hour.wind.gust?.converted(to: .milesPerHour).value ?? 0,
+            // Where the wind comes from, in degrees (0 = from the north) and as N / NE / E ...
+            "windDeg": hour.wind.direction.converted(to: .degrees).value,
+            "windDir": hour.wind.compassDirection.abbreviation,
           ]
         }
 
-      let daily: [[String: Any]] = weather.dailyForecast.forecast.prefix(3).map { day in
+      let daily: [[String: Any]] = weather.dailyForecast.forecast.prefix(10).map { day in
         [
           "date": day.date.timeIntervalSince1970 * 1000,
           "highF": day.highTemperature.converted(to: .fahrenheit).value,
@@ -168,6 +173,8 @@ public class CommuteRouteModule: Module {
           "condition": day.condition.description,
           "precip": CommuteRouteModule.precipName(day.precipitation),
           "chance": day.precipitationChance,
+          "windMph": day.wind.speed.converted(to: .milesPerHour).value,
+          "windDir": day.wind.compassDirection.abbreviation,
         ]
       }
 

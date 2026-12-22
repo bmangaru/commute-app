@@ -238,6 +238,7 @@ function TabPager({ tab, onTab, nav, bottomInset, covered }: { tab: Tab; onTab: 
             bottomInset={bottomInset}
             active={visible('drive')}
             onMapOpen={setMapOpen}
+            onPage={tab === 'drive'}
             onStart={(place) => nav.open({ name: 'trip', place })}
             onWeather={(current) => nav.open({ name: 'weather', current })}
             onSearch={() => nav.open({ name: 'search' })}

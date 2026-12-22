@@ -32,6 +32,8 @@ type Props = {
   active: boolean;
   /** The map was opened full screen (true) or closed (false). Page swiping pauses while it's open. */
   onMapOpen: (open: boolean) => void;
+  /** Drive is the tab you're on. Leaving it closes the open map, so you come back to your places. */
+  onPage: boolean;
 };
 
 /** How much of the sheet shows while the map is open: the handle and the search bar. */
@@ -40,7 +42,7 @@ const PEEK = 92;
 const FALLBACK = { latitude: 41.13, longitude: -73.79 };
 const ZOOM = { latitudeDelta: 0.12, longitudeDelta: 0.12 };
 
-export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, onSetup, onAddPlace, onMusic, active, onMapOpen }: Props) {
+export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, onSetup, onAddPlace, onMusic, active, onMapOpen, onPage }: Props) {
   const { settings, update } = useSettings();
   const insets = useSafeAreaInsets();
   const mapRef = useRef<MapView>(null);
@@ -71,8 +73,8 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
   const onMapOpenRef = useRef(onMapOpen);
   onMapOpenRef.current = onMapOpen;
   /** The sheet settled open or closed. */
-  const settled = (open: boolean) => {
-    if (open !== openRef.current) haptic.tap();
+  const settled = (open: boolean, quiet = false) => {
+    if (open !== openRef.current && !quiet) haptic.tap();
     openRef.current = open;
     setMapOpen(open);
     onMapOpenRef.current(open);
@@ -102,6 +104,17 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
       slide.value = withTiming(to, timing(glideMs(to - slide.value, v) || 1));
       runOnJS(settled)(open);
     });
+
+  // You left Drive with the map open: once Drive has slid off screen, put the sheet back up.
+  useEffect(() => {
+    if (onPage || !openRef.current) return;
+    const t = setTimeout(() => {
+      slide.value = 0;
+      settled(false, true);
+    }, 450);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onPage]);
 
   const sheetStyle = useAnimatedStyle(() => ({ transform: [{ translateY: slide.value }] }));
   // Your places fade as the sheet goes down, and come back as it rises.
@@ -159,17 +172,47 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
     });
   }, [settings.alertsSource, here]);
 
+  const [screenH, setScreenH] = useState(0);
+  /**
+   * The blue arrow: put your dot dead center in the part of the map you can see, keeping your zoom.
+   * Sheet up: the middle of the map above the sheet. Sheet down: the middle of the open map
+   * (above the "Where to?" bar). The map's padding always leaves room for the full sheet, so with
+   * the sheet down the camera aims a little north of you to land your dot in the middle.
+   */
+  const centerVisible = async (p: LatLng) => {
+    const map = mapRef.current;
+    if (!map || !mapReady.current) return centerOn(p, 400);
+    let center = p;
+    if (openRef.current && screenH > 0) {
+      const padded = sheetH + bottomInset;
+      const open = PEEK + bottomInset;
+      const shiftPx = (padded - open) / 2;
+      try {
+        const b = await map.getMapBoundaries();
+        const degPerPx = (b.northEast.latitude - b.southWest.latitude) / screenH;
+        center = { latitude: p.latitude + shiftPx * degPerPx, longitude: p.longitude };
+      } catch {
+        // keep the plain center
+      }
+    }
+    map.animateCamera({ center }, { duration: 400 });
+  };
+
   const recenter = async () => {
-    if (here) centerOn(here, 400);
+    haptic.tap();
+    if (here) centerVisible(here);
     const me = await getHere();
     if (me) {
       setHere(me);
-      centerOn(me, 400);
+      centerVisible(me);
     }
   };
 
+  // Where Apple's "Maps · Legal" label sits: bottom left, just above the sheet (it rides with it).
+  const legalBottom = (mapOpen ? PEEK : sheetH) + bottomInset + 6;
+
   return (
-    <View style={{ flex: 1, backgroundColor: C.bg }}>
+    <View style={{ flex: 1, backgroundColor: C.bg }} onLayout={(e) => setScreenH(Math.round(e.nativeEvent.layout.height))}>
       <MapView
         ref={mapRef}
         style={StyleSheet.absoluteFill}
@@ -195,6 +238,8 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
         }}
         // Always the same, so the map never jumps when the sheet moves.
         mapPadding={{ top: 0, right: 0, bottom: sheetH + bottomInset, left: 0 }}
+        // Moves only Apple's label, not the map.
+        legalLabelInsets={{ top: 0, right: 0, bottom: legalBottom, left: 14 }}
       >
         {alerts.map((a) => {
           const st = ALERT_STYLE[a.kind];

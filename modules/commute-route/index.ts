@@ -19,6 +19,12 @@ export type HourWeather = {
   precip: Precip;
   chance: number;
   isDaylight: boolean;
+  /** Wind (round 23). Older builds don't send these. */
+  windMph?: number;
+  gustMph?: number;
+  /** Where the wind comes from, in degrees: 0 = from the north, 90 = from the east. */
+  windDeg?: number;
+  windDir?: string;
 };
 
 export type DayWeather = {
@@ -28,6 +34,8 @@ export type DayWeather = {
   condition: string;
   precip: Precip;
   chance: number;
+  windMph?: number;
+  windDir?: string;
 };
 
 export type Weather = {

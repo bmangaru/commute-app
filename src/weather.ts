@@ -31,7 +31,10 @@ function hourKind(h: HourWeather): HazardKind | null {
 /** Rain / snow / ice / hail in the next 12 hours, grouped into time windows. */
 export function getHazards(w: Weather): Hazard[] {
   const out: Hazard[] = [];
+  // The forecast now covers 24 hours; warnings stay about the next 12.
+  const until = Date.now() + 12 * HOUR;
   for (const h of w.hourly) {
+    if (h.time > until) break;
     const kind = hourKind(h);
     if (!kind) continue;
     const last = out[out.length - 1];
@@ -107,7 +110,7 @@ export function weatherSummary(w: Weather): string | null {
   const soon = Date.now() + HOUR / 2;
   const parts = hazards.slice(0, 2).map((h) => {
     const word = HAZARD_INFO[h.kind].word;
-    const lastHour = w.hourly.length ? w.hourly[w.hourly.length - 1].time + HOUR : 0;
+    const lastHour = Math.min(w.hourly.length ? w.hourly[w.hourly.length - 1].time + HOUR : 0, Date.now() + 12 * HOUR);
     const open = h.end >= lastHour; // still going at the end of the forecast
     let when: string;
     if (h.start <= soon) when = open ? `${word} for the next several hours` : `${word} until ${hourLabel(h.end)}`;
