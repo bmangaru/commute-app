@@ -46,7 +46,9 @@ export async function sendCheckIn(contacts: Contact[], message: string): Promise
 
 // ---- The message Commute guesses for the Messages sheet (you can change it there) ----
 // School and Home read naturally ("I am at school", "I am home"); other places use their name.
-const spoken = (p: Place) => (p.id === 'school' ? 'school' : p.name.trim());
+// Places named like their kind read naturally too: "the gym", "work", "the store".
+const NATURAL: Record<string, string> = { school: 'school', gym: 'the gym', work: 'work', store: 'the store', grocery: 'the grocery store' };
+const spoken = (p: Place) => (p.id === 'school' ? 'school' : NATURAL[p.name.trim().toLowerCase()] ?? p.name.trim());
 
 export function arrivedText(p: Place) {
   return p.id === 'home' ? 'I am home' : `I am at ${spoken(p)}`;

@@ -272,10 +272,16 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
                 onStart(p);
               }}
               tracksViewChanges={false}
-              anchor={{ x: 0.5, y: 0.5 }}
+              // The pin's tip is the exact spot, so it stands above your blue dot instead of under it.
+              anchor={{ x: 0.5, y: 1 }}
+              centerOffset={{ x: 0, y: -13 }}
             >
-              <View style={[s.placePin, { backgroundColor: i.color }]}>
-                <Ionicons name={i.name as any} size={16} color={C.bg} />
+              <View style={s.teardropBox}>
+                <View style={[s.teardrop, { backgroundColor: i.color }]}>
+                  <View style={{ transform: [{ rotate: '-45deg' }] }}>
+                    <Ionicons name={i.name as any} size={12} color={C.bg} />
+                  </View>
+                </View>
               </View>
             </Marker>
           );
@@ -474,7 +480,22 @@ const s = StyleSheet.create({
   pillText: { color: '#BFE9FF', fontSize: 13, flexShrink: 1 },
   btnStack: { borderRadius: 14, backgroundColor: C.bg },
   mapBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  placePin: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: C.bg },
+  // A small teardrop: a square with one sharp corner, turned so the corner points down.
+  teardropBox: { width: 28, height: 26, alignItems: 'center' },
+  teardrop: {
+    width: 20,
+    height: 20,
+    marginTop: 2,
+    borderTopLeftRadius: 10,
+    borderTopRightRadius: 10,
+    borderBottomLeftRadius: 10,
+    borderBottomRightRadius: 2,
+    transform: [{ rotate: '45deg' }],
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: C.bg,
+  },
   pin: { width: 30, height: 30, borderRadius: 15, borderWidth: 3, borderColor: C.bg, alignItems: 'center', justifyContent: 'center' },
   sheet: {
     position: 'absolute',

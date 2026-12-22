@@ -43,7 +43,11 @@ const CARD_LOOK = Object.fromEntries(
 
 
 const REFRESH_MS = 2 * 60 * 1000;
-const ARRIVED_MILES = 0.12; // about 200 m: you're in the parking lot
+const ARRIVED_MILES = 0.1; // about 500 ft: you're in the parking lot
+/** How close counts as "arrived" for a trip starting at `from`: 500 ft, but never more than
+ *  half the trip, so a place 0.8 mi from home can't count as reached while you're still home. */
+const arrivalMiles = (from: LatLng | null, to: LatLng) =>
+  Math.min(ARRIVED_MILES, from ? milesBetween(from, to) / 2 : ARRIVED_MILES);
 const TRAIL_STEP_METERS = 10;
 const LEAVE_MILES = 0.5;
 // Driving camera, like Waze: the road ahead points up, tilted, close in.
@@ -82,6 +86,7 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
   const [textStatus, setTextStatus] = useState<TextStatus>('none');
   // Where you were when you tapped Start: decides which place you're leaving.
   const [startPoint, setStartPoint] = useState<LatLng | null>(null);
+  const arriveWithin = useRef(ARRIVED_MILES);
   const music = useMusic(isMusicAvailable);
   // Pausing the player on the start screen means "no music this trip".
   const musicOff = useRef(false);
@@ -210,7 +215,7 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
             return [...t, me];
           });
           if (followRef.current) followCamera(me, headingFor(me, loc.coords.heading, loc.coords.speed));
-          if (milesBetween(me, dest) <= ARRIVED_MILES) arrive();
+          if (milesBetween(me, dest) <= arriveWithin.current) arrive();
         },
       );
       if (cancelled) watch.remove();
@@ -287,6 +292,7 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
     else update((s) => ({ ...s, tripDefaults: prefs }));
 
     setStartPoint(here);
+    if (dest) arriveWithin.current = arrivalMiles(here, dest);
     setPhase('driving');
     startMeters.current = route?.meters ?? null;
     startedAt.current = Date.now();
@@ -319,7 +325,8 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
         longitude: dest.longitude,
         destination: place.name,
         placeId: place.id,
-        radiusMiles: settings.radiusMiles,
+        // The Lock Screen card uses the same tight arrival distance (not Setup's "I'm at a place").
+        radiusMiles: arrivalMiles(here, dest),
         etaMs: Date.now() + (route?.seconds ?? 0) * 1000,
         trafficLabel: t?.label ?? 'On the way',
         trafficHex: t?.color ?? '#5AA9FF',
