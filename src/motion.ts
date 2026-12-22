@@ -18,7 +18,14 @@ export const DUR = {
   slow: 380,
 };
 
-export const timing = (duration = DUR.base) => ({ duration, easing: EASE });
+/**
+ * Marked 'worklet' because the sheet and page gestures call it on iOS's animation thread.
+ * (Without it the app crashed the moment you let go of the Drive sheet: round 22b fix.)
+ */
+export function timing(duration: number = DUR.base) {
+  'worklet';
+  return { duration, easing: EASE };
+}
 
 /**
  * How long a sheet or page takes to glide the rest of the way after you let go.
