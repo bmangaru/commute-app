@@ -213,17 +213,40 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
   /** A place's menu (hold its circle, or tap its pin): start a trip, edit, delete. */
   const placeMenu = (p: Place, withTrip: boolean) => {
     haptic.thud();
-    const options = [...(withTrip ? [`Start trip to ${p.name}`] : []), `Edit ${p.name}`, `Delete ${p.name}`, 'Cancel'];
+    const at = settings.places.findIndex((x) => x.id === p.id);
+    const options = [
+      ...(withTrip ? [`Start trip to ${p.name}`] : []),
+      // No "Move left" for the first place, no "Move right" for the last.
+      ...(at > 0 ? ['Move left'] : []),
+      ...(at >= 0 && at < settings.places.length - 1 ? ['Move right'] : []),
+      `Edit ${p.name}`,
+      `Delete ${p.name}`,
+      'Cancel',
+    ];
     ActionSheetIOS.showActionSheetWithOptions(
-      { options, destructiveButtonIndex: options.length - 2, cancelButtonIndex: options.length - 1, userInterfaceStyle: 'dark' },
+      { title: p.name, options, destructiveButtonIndex: options.length - 2, cancelButtonIndex: options.length - 1, userInterfaceStyle: 'dark' },
       (i) => {
         const pick = options[i];
         if (pick.startsWith('Start trip')) onStart(p);
+        else if (pick === 'Move left') movePlace(p.id, -1);
+        else if (pick === 'Move right') movePlace(p.id, 1);
         else if (pick.startsWith('Edit')) onEditPlace(p.id);
         else if (pick.startsWith('Delete')) confirmDelete(p);
       },
     );
   };
+
+  /** Swap a place with its neighbor; the circles slide into place (layout={rowMove}). */
+  const movePlace = (id: string, by: number) =>
+    update((st) => {
+      const i = st.places.findIndex((x) => x.id === id);
+      const j = i + by;
+      if (i < 0 || j < 0 || j >= st.places.length) return st;
+      haptic.tap();
+      const places = [...st.places];
+      [places[i], places[j]] = [places[j], places[i]];
+      return { ...st, places };
+    });
 
   const confirmDelete = (p: Place) => {
     if (settings.places.length <= 1) {

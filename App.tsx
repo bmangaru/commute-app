@@ -1,6 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Linking, ScrollView, useWindowDimensions, View } from 'react-native';
+import { Alert, AppState, Linking, ScrollView, useWindowDimensions, View } from 'react-native';
+import { backupNow, findBackup, savedLabel } from './src/backup';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { Weather } from './modules/commute-route';
@@ -48,9 +49,69 @@ export type Nav = {
 /** One open page. `closing` = sliding away; `replaces` = the page it swaps out once it has slid in. */
 type Entry = { id: number; page: Overlay; closing: boolean; replaces?: number };
 
+/**
+ * Round 28: iCloud backup. Saves 4 s after anything changes and when Commute goes to the
+ * background. On a new install with a backup in iCloud, asks once to restore it first.
+ */
+function useICloudBackup() {
+  const { ready, fresh, settings, update } = useSettings();
+  const checked = useRef(false);
+  const dirty = useRef(false);
+  const latest = useRef(settings);
+  latest.current = settings;
+
+  // New install: offer the backup before saving anything over it.
+  useEffect(() => {
+    if (!ready || checked.current) return;
+    if (!fresh) {
+      checked.current = true;
+      return;
+    }
+    findBackup().then((found) => {
+      if (!found) {
+        checked.current = true;
+        return;
+      }
+      Alert.alert('Restore from iCloud?', `Commute found a backup from ${savedLabel(found.savedAt)}: your places, contacts and fill-ups.`, [
+        { text: 'Not now', style: 'cancel', onPress: () => (checked.current = true) },
+        {
+          text: 'Restore',
+          onPress: () => {
+            update(() => found.settings);
+            checked.current = true;
+          },
+        },
+      ]);
+    });
+  }, [ready, fresh]);
+
+  // Save 4 seconds after a change.
+  useEffect(() => {
+    if (!ready || !checked.current) return;
+    dirty.current = true;
+    const t = setTimeout(() => {
+      dirty.current = false;
+      backupNow(latest.current);
+    }, 4000);
+    return () => clearTimeout(t);
+  }, [settings, ready]);
+
+  // And right away when Commute goes to the background with unsaved changes.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'background' && dirty.current && checked.current) {
+        dirty.current = false;
+        backupNow(latest.current);
+      }
+    });
+    return () => sub.remove();
+  }, []);
+}
+
 function Router() {
   const { ready, settings } = useSettings();
   useArrivalTextLink(settings.contacts);
+  useICloudBackup();
   const [tab, setTab] = useState<Tab>('drive');
   const [pages, setPages] = useState<Entry[]>([]);
   const nextId = useRef(1);
@@ -88,8 +149,8 @@ function Router() {
       {pages.map((e) => (
         <OverlayPage
           key={e.id}
-          // Music and a day's weather rise from the bottom, like Apple Weather's day view.
-          from={e.page.name === 'music' || e.page.name === 'weatherDay' ? 'bottom' : 'right'}
+          // Music rises from the bottom; every other page (the day pages too) slides in from the right.
+          from={e.page.name === 'music' ? 'bottom' : 'right'}
           // A trip can't be swiped away by accident: use its own back or End button.
           swipe={e.page.name !== 'trip'}
           closing={e.closing}

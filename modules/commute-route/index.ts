@@ -108,6 +108,9 @@ type NativeModule = {
   searchSuggest?(fragment: string, lat: number, lng: number): Promise<{ query: string; items: Suggestion[] }>;
   searchResolve?(title: string, subtitle: string, lat: number, lng: number): Promise<FoundPlace[]>;
   showPlaceCard?(key: string | null, name: string, lat: number, lng: number): Promise<string>;
+  icloudIsOn?(): boolean;
+  icloudSave?(text: string): Promise<number>;
+  icloudLoad?(): Promise<{ text: string; savedAt: number } | null>;
 };
 
 // Missing in Expo Go (it only exists in your own TestFlight build), so the app
@@ -231,4 +234,30 @@ export async function musicState(includeArtwork = false) {
 export function onMusicChange(listener: (s: MusicState) => void) {
   const sub = Native?.addListener?.('onMusicChange', listener);
   return () => sub?.remove();
+}
+
+// ---- iCloud backup (round 28) ----
+
+/** Is iCloud signed in and on for Commute? false in older builds. */
+export function icloudIsOn(): boolean {
+  try {
+    return !!Native?.icloudIsOn?.();
+  } catch {
+    return false;
+  }
+}
+
+/** Saves the backup file to iCloud Drive › Commute. Returns when it was saved (ms). Throws if iCloud is off. */
+export async function icloudSave(text: string): Promise<number> {
+  if (!Native?.icloudSave) throw new Error('Needs the latest build');
+  return Native.icloudSave(text);
+}
+
+/** Reads the backup file from iCloud Drive (waits up to 15 s on a new phone). null = no backup. */
+export async function icloudLoad(): Promise<{ text: string; savedAt: number } | null> {
+  try {
+    return (await Native?.icloudLoad?.()) ?? null;
+  } catch {
+    return null;
+  }
 }

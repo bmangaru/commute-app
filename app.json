@@ -2,7 +2,7 @@
   "expo": {
     "name": "Commute",
     "slug": "commute",
-    "version": "1.4.7",
+    "version": "1.4.8",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -20,12 +20,28 @@
         "UIBackgroundModes": [
           "location"
         ],
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "Commute uses your location for drive times and, during a trip, to update your arrival time and know when you've arrived."
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Commute uses your location for drive times and, during a trip, to update your arrival time and know when you've arrived.",
+        "NSUbiquitousContainers": {
+          "iCloud.com.brianmangaru.commute": {
+            "NSUbiquitousContainerIsDocumentScopePublic": true,
+            "NSUbiquitousContainerName": "Commute",
+            "NSUbiquitousContainerSupportedFolderLevels": "None"
+          }
+        }
       },
       "entitlements": {
         "com.apple.developer.weatherkit": true,
         "com.apple.security.application-groups": [
           "group.com.brianmangaru.music"
+        ],
+        "com.apple.developer.icloud-container-identifiers": [
+          "iCloud.com.brianmangaru.commute"
+        ],
+        "com.apple.developer.ubiquity-container-identifiers": [
+          "iCloud.com.brianmangaru.commute"
+        ],
+        "com.apple.developer.icloud-services": [
+          "CloudDocuments"
         ]
       },
       "icon": {

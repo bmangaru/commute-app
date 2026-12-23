@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
-import React from 'react';
-import { KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import React, { useState } from 'react';
+import { Alert, KeyboardAvoidingView, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { backupNow, findBackup, savedLabel, setBackupOn, useBackupState } from '../backup';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { isRouteAvailable } from '../../modules/commute-route';
 import { Card, Chip, Divider, IconButton, PlaceBadge, SectionLabel, s as ui } from '../components/ui';
@@ -8,11 +9,39 @@ import { newId, useSettings } from '../storage';
 import { C } from '../theme';
 import Animated from 'react-native-reanimated';
 import { rowIn, rowMove, rowOut } from '../motion';
+import * as haptic from '../haptics';
 
 const RADII = [0.5, 1, 2, 5];
 
 export default function SetupScreen({ onBack, onEditPlace, onMusic }: { onBack: () => void; onEditPlace: (id: string | null) => void; onMusic: () => void }) {
   const { settings, update } = useSettings();
+  const backup = useBackupState();
+  const [restoring, setRestoring] = useState(false);
+
+  /** Restore from iCloud: always asks before replacing anything. */
+  const restore = async () => {
+    if (restoring) return;
+    haptic.tap();
+    setRestoring(true);
+    const found = await findBackup();
+    setRestoring(false);
+    if (!found) {
+      haptic.warn();
+      Alert.alert('No backup found', 'Check that iCloud Drive is on for Commute in Settings › [your name] › iCloud.');
+      return;
+    }
+    Alert.alert('Restore from iCloud?', `This replaces your places, contacts and fill-ups with the backup from ${savedLabel(found.savedAt)}.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Restore',
+        style: 'destructive',
+        onPress: () => {
+          haptic.success();
+          update(() => found.settings);
+        },
+      },
+    ]);
+  };
 
   const setContact = (id: string, key: 'name' | 'phone', value: string) =>
     update((s) => ({ ...s, contacts: s.contacts.map((c) => (c.id === id ? { ...c, [key]: value } : c)) }));
@@ -127,6 +156,42 @@ export default function SetupScreen({ onBack, onEditPlace, onMusic }: { onBack: 
                 <Text style={ui.rowSub}>{settings.playlistName} · shared with Lift, no repeats</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={C.sub} />
+            </Pressable>
+          </Card>
+
+          <SectionLabel>Backup</SectionLabel>
+          <Card>
+            <View style={ui.row}>
+              <Ionicons name="cloud-outline" size={22} color={C.blue} />
+              <View style={{ flex: 1 }}>
+                <Text style={ui.rowText}>iCloud backup</Text>
+                <Text style={ui.rowSub}>
+                  {!backup.on
+                    ? 'Off'
+                    : backup.error
+                      ? backup.error
+                      : backup.savedAt
+                        ? `Saved ${savedLabel(backup.savedAt)}`
+                        : 'Saves to iCloud Drive › Commute'}
+                </Text>
+              </View>
+              <Switch
+                value={backup.on}
+                onValueChange={(on) => {
+                  haptic.tap();
+                  setBackupOn(on);
+                  if (on) backupNow(settings, true);
+                }}
+                trackColor={{ true: C.green, false: C.line }}
+              />
+            </View>
+            <Divider />
+            <Pressable accessibilityRole="button" onPress={restore} style={ui.row}>
+              <Ionicons name="arrow-down-circle-outline" size={22} color={C.blue} />
+              <View style={{ flex: 1 }}>
+                <Text style={ui.rowText}>{restoring ? 'Looking in iCloud…' : 'Restore from iCloud'}</Text>
+                <Text style={ui.rowSub}>Replaces what's on this iPhone (asks first)</Text>
+              </View>
             </Pressable>
           </Card>
 

@@ -9,6 +9,7 @@ import { C } from '../theme';
 import * as haptic from '../haptics';
 import Animated from 'react-native-reanimated';
 import { rowIn, rowMove, rowOut } from '../motion';
+import LineChart from '../components/LineChart';
 
 type Props = {
   bottomInset: number;
@@ -49,6 +50,11 @@ export default function FuelScreen({ bottomInset, onSetup, onLog, onEditVehicle 
 
   const stats = fuelStats(settings, vehicle.id);
   const lastFill = stats.list[0];
+  // Last 10 tanks, oldest first, one point each.
+  const mpgPoints = stats.list
+    .slice(0, 10)
+    .reverse()
+    .map((f) => ({ at: f.date, value: mpgOf(f) }));
 
   const removeFillUp = (id: string) =>
     Alert.alert('Delete this fill-up?', undefined, [
@@ -128,10 +134,25 @@ export default function FuelScreen({ bottomInset, onSetup, onLog, onEditVehicle 
           <Button label="Log fill-up" onPress={() => onLog(vehicle.id)} style={{ height: 48, marginTop: 2 }} />
         </Card>
 
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Stat label="Avg MPG" value={stats.avg} />
-          <Stat label="Last tank" value={stats.last} good={!!(stats.last && stats.avg && stats.last >= stats.avg)} />
-          <Stat label="Best tank" value={stats.best} />
+        {/* Fuel economy: the same chart card as Lift's (suite note "the chart card"). */}
+        <View style={{ gap: 8 }}>
+          <SectionLabel>Fuel economy</SectionLabel>
+          <View style={st.chartCard}>
+            <View style={{ flexDirection: 'row', gap: 12 }}>
+              <Stat value={stats.best ? fmt1(stats.best) : '—'} label="Best tank" />
+              <Stat value={stats.avg ? fmt1(stats.avg) : '—'} label="Avg MPG" color={C.blue} />
+              <Stat value={lastFill ? whenLabel(lastFill.date) : '—'} label="Last fill-up" />
+            </View>
+            {mpgPoints.length >= 2 ? (
+              <LineChart points={mpgPoints} color={C.blue} unit="mpg" />
+            ) : (
+              <View style={st.chartEmpty}>
+                <Ionicons name="analytics-outline" size={22} color="#9AA4B2" />
+                <Text style={{ color: '#9AA4B2', fontSize: 14, textAlign: 'center' }}>Your line starts after your next fill-up.</Text>
+              </View>
+            )}
+            <Text style={{ color: '#9AA4B2', fontSize: 12.5, lineHeight: 17 }}>Miles per gallon for each tank.</Text>
+          </View>
         </View>
 
         <SectionLabel>Recent fill-ups</SectionLabel>
@@ -163,16 +184,30 @@ export default function FuelScreen({ bottomInset, onSetup, onLog, onEditVehicle 
   );
 }
 
-function Stat({ label, value, good }: { label: string; value: number | null; good?: boolean }) {
+/** A stat like Lift's: big value, small uppercase label. */
+function Stat({ value, label, color = C.text }: { value: string; label: string; color?: string }) {
   return (
-    <View style={st.stat}>
-      <Text style={{ color: C.sub, fontSize: 11, fontWeight: '600' }}>{label}</Text>
-      <Text style={{ color: good ? '#5FD47E' : C.text, fontSize: 18, fontWeight: '700' }}>{value ? fmt1(value) : '—'}</Text>
+    <View style={{ flex: 1, gap: 2 }}>
+      <Text style={{ color, fontSize: 20, fontWeight: '700' }} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Text>
+      <Text style={{ color: '#9AA4B2', fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.6 }}>{label}</Text>
     </View>
   );
 }
 
+/** "Today", "Yesterday", or "Dec 22". */
+function whenLabel(t: number) {
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diff = Math.round((day(new Date()) - day(new Date(t))) / 86400000);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  return new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
 const st = StyleSheet.create({
+  chartCard: { backgroundColor: '#1A1F27', borderRadius: 18, padding: 14, gap: 14 },
+  chartEmpty: { height: 120, borderRadius: 12, backgroundColor: '#20262F', alignItems: 'center', justifyContent: 'center', gap: 6, padding: 16 },
   rangeRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
   h1: { color: C.text, fontSize: 32, fontWeight: '700' },
   big: { color: C.text, fontSize: 34, fontWeight: '700' },

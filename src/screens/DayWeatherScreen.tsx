@@ -44,7 +44,7 @@ export default function DayWeatherScreen({ w, day, onBack }: { w: Weather; day: 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={['top']}>
       <View style={st.header}>
-        <IconButton icon="chevron-down" onPress={onBack} label="Close" />
+        <IconButton name="chevron-back" onPress={onBack} label="Back" />
         <Text style={{ color: C.text, fontSize: 18, fontWeight: '700' }}>Weather</Text>
       </View>
 

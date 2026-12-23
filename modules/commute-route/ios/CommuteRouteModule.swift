@@ -115,6 +115,11 @@ public class CommuteRouteModule: Module {
       return result
     }
 
+    // Round 28: iCloud backup (ICloudBackup.swift).
+    Function("icloudIsOn") { () -> Bool in ICloudBackup.isOn }
+    AsyncFunction("icloudSave") { (text: String) throws -> Double in try ICloudBackup.save(text) }
+    AsyncFunction("icloudLoad") { () -> [String: Any]? in ICloudBackup.load() }
+
     AsyncFunction("searchPlaces") { (query: String, lat: Double, lng: Double) async throws -> [[String: Any]] in
       try await PlaceSearch.shared.search(query, near: CLLocationCoordinate2D(latitude: lat, longitude: lng))
     }
@@ -167,9 +172,14 @@ public class CommuteRouteModule: Module {
           ]
         }
 
-      // Round 27: every hour Apple has (about 10 days), for the day pages' charts.
-      let allHours: [[String: Any]] = weather.hourlyForecast.forecast
-        .filter { $0.date > now.addingTimeInterval(-3600) }
+      // Round 27/28: every hour for 10 days, starting at midnight today (so today's chart covers
+      // the hours that already passed too). Falls back to the regular forecast if this ask fails.
+      let startOfDay = Calendar.current.startOfDay(for: now)
+      let fullDays = try? await service.weather(
+        for: CLLocation(latitude: lat, longitude: lng),
+        including: .hourly(startDate: startOfDay, endDate: startOfDay.addingTimeInterval(10 * 86400))
+      )
+      let allHours: [[String: Any]] = (fullDays?.forecast ?? weather.hourlyForecast.forecast)
         .prefix(240)
         .map { hour in
           [

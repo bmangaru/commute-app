@@ -44,6 +44,8 @@ export const DEFAULTS: Settings = {
 type Ctx = {
   settings: Settings;
   ready: boolean;
+  /** Nothing was saved on this phone yet (new install): a good time to offer an iCloud restore. */
+  fresh: boolean;
   update: (fn: (s: Settings) => Settings) => void;
 };
 
@@ -52,11 +54,15 @@ const SettingsContext = createContext<Ctx | null>(null);
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<Settings>(DEFAULTS);
   const [ready, setReady] = useState(false);
+  const [fresh, setFresh] = useState(false);
 
   useEffect(() => {
     AsyncStorage.getItem(KEY)
       .then((raw) => {
-        if (!raw) return;
+        if (!raw) {
+          setFresh(true);
+          return;
+        }
         try {
           setSettings({ ...DEFAULTS, ...JSON.parse(raw) });
         } catch {
@@ -75,7 +81,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <SettingsContext.Provider value={{ settings, ready, update }}>{children}</SettingsContext.Provider>
+    <SettingsContext.Provider value={{ settings, ready, fresh, update }}>{children}</SettingsContext.Provider>
   );
 }
 
