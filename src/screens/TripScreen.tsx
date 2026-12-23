@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,9 +12,9 @@ import {
   musicAuthorize,
   Weather,
 } from '../../modules/commute-route';
-import { arrivalTime, arrivedText, ensureCoords, leavingText, onMyWayText, openUrl, sendCheckIn, trafficLevel, wazeUrl } from '../actions';
+import { arrivedText, clockAt, ensureCoords, leavingText, onMyWayText, openUrl, sendCheckIn, trafficLevel, wazeUrl } from '../actions';
 import { ALERT_STYLE, alertsOnRoute, getNearbyAlerts, RoadAlert, sortByDistance } from '../alerts';
-import { endTripCard, readTripCard, setTripTexted, startTripCard } from '../../modules/commute-trip';
+import { endTripCard, readTripCard, setTripEta, setTripTexted, startTripCard } from '../../modules/commute-trip';
 
 import { MiniPlayer } from '../components/NowPlaying';
 import { s as ui } from '../components/ui';
@@ -23,7 +23,7 @@ import { useMusic } from '../music';
 import { useSettings } from '../storage';
 import { C, ICONS } from '../theme';
 import type { LatLng, Place, PlaceIcon, TripPrefs } from '../types';
-import { getHazards, HAZARD_INFO, prettyCondition } from '../weather';
+import { driveWeather, getHazards, HAZARD_INFO, prettyCondition } from '../weather';
 import * as haptic from '../haptics';
 import Animated from 'react-native-reanimated';
 import { riseIn, rowIn, rowOut } from '../motion';
@@ -36,6 +36,15 @@ const SYMBOLS: Record<PlaceIcon, string> = {
   gas: 'fuelpump.fill',
   briefcase: 'briefcase.fill',
   barbell: 'dumbbell.fill',
+  karate: 'figure.martial.arts',
+  food: 'fork.knife',
+  coffee: 'cup.and.saucer.fill',
+  doctor: 'stethoscope',
+  friends: 'person.2.fill',
+  family: 'heart.fill',
+  park: 'tree.fill',
+  church: 'building.columns.fill',
+  parking: 'parkingsign',
   pin: 'mappin',
 };
 const CARD_LOOK = Object.fromEntries(
@@ -92,6 +101,14 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
   // Pausing the player on the start screen means "no music this trip".
   const musicOff = useRef(false);
   const [arrived, setArrived] = useState(false);
+  /** The arrival time, fixed when the route was checked, so the screen and the Lock Screen card match. */
+  const etaMs = useMemo(() => (route ? Date.now() + route.seconds * 1000 : null), [route]);
+  // While driving, hand each new arrival time to the Lock Screen card.
+  useEffect(() => {
+    if (phase !== 'driving' || arrived || !route || !etaMs) return;
+    const t = trafficLevel(route.seconds, route.typicalSeconds);
+    setTripEta(etaMs, t?.delayMin ?? 0, t?.label ?? 'Light', t?.color ?? '#5AA9FF');
+  }, [etaMs]);
   // Where you've actually driven (drawn gray) and whether the map follows you.
   const [trail, setTrail] = useState<LatLng[]>([]);
   const [follow, setFollow] = useState(true);
@@ -105,23 +122,9 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
   const startMeters = useRef<number | null>(null);
   const milesRecorded = useRef(false);
 
-  // Add the miles you drove to your car's "since fill-up" count (for the Fuel tab's gauge).
-  const recordMiles = (remainingMeters: number | null) => {
-    if (milesRecorded.current || startMeters.current == null) return;
-    milesRecorded.current = true;
-    const vehicleId = settings.activeVehicleId ?? settings.vehicles[0]?.id;
-    if (!vehicleId) return;
-    // The GPS trail is the real distance; fall back to the route length if it's empty.
-    const drivenMiles =
-      drivenMeters.current > 0
-        ? drivenMeters.current / 1609.34
-        : Math.max(0, startMeters.current - (remainingMeters ?? 0)) / 1609.34;
-    if (drivenMiles < 0.1) return;
-    update((s) => ({
-      ...s,
-      milesSinceFill: { ...s.milesSinceFill, [vehicleId]: (s.milesSinceFill[vehicleId] ?? 0) + drivenMiles },
-    }));
-  };
+  // Round 27: trips no longer count toward a car's tank (you may be driving another car).
+  // The Fuel tab only uses your fill-ups now.
+  const recordMiles = (_remainingMeters: number | null) => {};
   const endTrip = () => {
     endTripCard();
     recordMiles(arrived ? 0 : route?.meters ?? null);
@@ -223,7 +226,7 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
       else sub = watch;
     })();
 
-    // New drive time and route every 2 minutes.
+    // New drive time and route every 2 minutes (the Lock Screen card gets the same time: see etaMs).
     const id = setInterval(async () => {
       const me = hereRef.current;
       if (!me) return;
@@ -285,6 +288,7 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
   const traffic = route ? trafficLevel(route.seconds, route.typicalSeconds) : null;
   const routeAlerts = sortByDistance(alertsOnRoute(alerts, route?.coordinates ?? []), here);
   const hazard = weather ? getHazards(weather)[0] : undefined;
+  const driveWx = weather && etaMs ? driveWeather(weather, etaMs) : null;
 
   const startTrip = async () => {
     haptic.tick();
@@ -431,7 +435,7 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={st.driveSmall}>To {place.name}</Text>
                 <Text style={st.driveBig}>
-                  {route ? `${formatDuration(route.seconds)} · ${arrivalTime(route.seconds)}` : '—'}
+                  {route && etaMs ? `${formatDuration(route.seconds)} · ${clockAt(etaMs)}` : '—'}
                 </Text>
                 <Text style={st.driveSmall}>
                   {miles != null ? `${miles.toFixed(1)} mi left` : 'Finding route…'}
@@ -555,7 +559,7 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
             </View>
             <View style={{ alignItems: 'flex-end', gap: 2 }}>
               <Text style={st.eta}>{route ? formatDuration(route.seconds) : loading ? '…' : '—'}</Text>
-              <Text style={st.sub}>{route ? `Arrive ${arrivalTime(route.seconds)}` : loading ? 'Finding route' : 'No route found'}</Text>
+              <Text style={st.sub}>{route && etaMs ? `Arrive ${clockAt(etaMs)}` : loading ? 'Finding route' : 'No route found'}</Text>
             </View>
           </View>
 
@@ -572,6 +576,34 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
               color={hazard ? HAZARD_INFO[hazard.kind].color : '#BFE9FF'}
             />
           </View>
+
+          {/* Weather for your drive: only when rain, snow or ice will hit on the way. */}
+          {driveWx ? (
+            <Animated.View entering={rowIn} style={st.wxCard}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Ionicons name={driveWx.icon as any} size={20} color="#7FD3FF" />
+                <Text style={{ color: C.text, fontSize: 15, fontWeight: '700' }}>{driveWx.title}</Text>
+              </View>
+              <Text style={{ color: C.sub, fontSize: 13, marginTop: 2 }}>{driveWx.detail}</Text>
+              <View style={st.wxTrack}>
+                <View style={[st.wxFill, { left: `${Math.round(driveWx.from * 100)}%` }]} />
+              </View>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                <Text style={st.wxTick}>Leave now</Text>
+                <Text style={st.wxTick}>Arrive {etaMs ? clockAt(etaMs) : ''}</Text>
+              </View>
+              {driveWx.arrival ? (
+                <View style={st.wxArrive}>
+                  <Text style={{ color: C.sub, fontSize: 13 }}>At {place.name}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={{ color: C.text, fontSize: 14 }}>{Math.round(driveWx.arrival.tempF)}°</Text>
+                    <Ionicons name={driveWx.arrival.icon as any} size={16} color="#7FD3FF" />
+                    {driveWx.arrival.chance >= 0.2 ? <Text style={{ color: '#7FD3FF', fontSize: 13 }}>{Math.round(driveWx.arrival.chance * 100)}%</Text> : null}
+                  </View>
+                </View>
+              ) : null}
+            </Animated.View>
+          ) : null}
 
           {isMusicAvailable ? (
             <MiniPlayer
@@ -643,6 +675,11 @@ function InfoBox({ label, value, color }: { label: string; value: string; color?
 }
 
 const st = StyleSheet.create({
+  wxCard: { backgroundColor: C.card, borderRadius: 16, padding: 14, borderWidth: 1.5, borderColor: '#3A5A7A' },
+  wxTrack: { height: 8, borderRadius: 4, backgroundColor: C.line, overflow: 'hidden', marginTop: 10, marginBottom: 4 },
+  wxFill: { position: 'absolute', right: 0, top: 0, bottom: 0, backgroundColor: '#5AB2FF' },
+  wxTick: { color: C.sub, fontSize: 11 },
+  wxArrive: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
   mapWrap: { height: '36%', backgroundColor: '#131A24' },
   back: { position: 'absolute', left: 16, width: 44, height: 44, borderRadius: 22, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' },
   pin: { width: 28, height: 28, borderRadius: 14, borderWidth: 3, borderColor: C.bg, alignItems: 'center', justifyContent: 'center' },

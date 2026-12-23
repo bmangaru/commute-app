@@ -18,11 +18,12 @@ private func hex(_ s: String) -> Color {
   return Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
 }
 
-/// "8:42" (no AM/PM: the big number has to fit).
+/// "8:42" (no AM/PM: the big number has to fit), rounded to the nearest minute like the app.
 private func clock(_ d: Date) -> String {
   let f = DateFormatter()
   f.dateFormat = "h:mm"
-  return f.string(from: d)
+  let rounded = Date(timeIntervalSinceReferenceDate: (d.timeIntervalSinceReferenceDate / 60).rounded() * 60)
+  return f.string(from: rounded)
 }
 
 private func miles(_ m: Double) -> String {

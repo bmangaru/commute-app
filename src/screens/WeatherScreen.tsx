@@ -7,7 +7,15 @@ import WeatherPanel from '../components/WeatherPanel';
 import { getHere } from '../geo';
 import { C } from '../theme';
 
-export default function WeatherScreen({ initial, onBack }: { initial: Weather | null; onBack: () => void }) {
+export default function WeatherScreen({
+  initial,
+  onBack,
+  onDay,
+}: {
+  initial: Weather | null;
+  onBack: () => void;
+  onDay: (w: Weather, day: number) => void;
+}) {
   const [w, setW] = useState<Weather | null>(initial);
   const [failed, setFailed] = useState(false);
 
@@ -36,7 +44,7 @@ export default function WeatherScreen({ initial, onBack }: { initial: Weather | 
           </View>
         ) : (
           <>
-            <WeatherPanel w={w} />
+            <WeatherPanel w={w} onDay={(day) => onDay(w, day)} />
           </>
         )}
       </ScrollView>

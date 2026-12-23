@@ -1,9 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, Divider, IconButton, SectionLabel, s as ui } from '../components/ui';
-import { estimateGauge, fmt1, fuelStats, mpgOf } from '../fuel';
+import { fmt1, fuelStats, mpgOf } from '../fuel';
 import { useSettings } from '../storage';
 import { C } from '../theme';
 import * as haptic from '../haptics';
@@ -21,8 +21,6 @@ export default function FuelScreen({ bottomInset, onSetup, onLog, onEditVehicle 
   const { settings, update } = useSettings();
   const { vehicles } = settings;
   const vehicle = vehicles.find((v) => v.id === settings.activeVehicleId) ?? vehicles[0];
-  const [tripB, setTripB] = useState('');
-  const [fixing, setFixing] = useState(false);
 
   const header = (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -50,16 +48,7 @@ export default function FuelScreen({ bottomInset, onSetup, onLog, onEditVehicle 
   }
 
   const stats = fuelStats(settings, vehicle.id);
-  const gauge = estimateGauge(settings, vehicle);
-  const low = gauge.ready && gauge.fraction < 0.2;
-
-  const saveTripB = () => {
-    const miles = parseFloat(tripB);
-    if (!(miles >= 0)) return;
-    update((s) => ({ ...s, milesSinceFill: { ...s.milesSinceFill, [vehicle.id]: miles } }));
-    setTripB('');
-    setFixing(false);
-  };
+  const lastFill = stats.list[0];
 
   const removeFillUp = (id: string) =>
     Alert.alert('Delete this fill-up?', undefined, [
@@ -117,55 +106,24 @@ export default function FuelScreen({ bottomInset, onSetup, onLog, onEditVehicle 
             </Pressable>
           </View>
 
-          {!vehicle.gaugeWorks ? (
-            gauge.ready ? (
-              <>
-                <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
-                  <Text style={st.big}>~{fmt1(gauge.gallonsLeft)} gal</Text>
-                  <Text style={{ color: C.sub, fontSize: 14 }}>≈ {Math.round(gauge.rangeMiles)} mi range</Text>
-                </View>
-                <View style={st.track}>
-                  <View style={[st.fill, { width: `${Math.round(gauge.fraction * 100)}%`, backgroundColor: low ? '#FF8A80' : C.orange }]} />
-                </View>
-                <Text style={{ color: low ? '#FF8A80' : C.sub, fontSize: 13 }}>
-                  {low ? 'Fill up soon · ' : ''}
-                  {Math.round(gauge.milesSince)} mi since you filled up
-                </Text>
-              </>
-            ) : (
-              <Text style={{ color: C.sub, fontSize: 14, lineHeight: 20 }}>
-                {vehicle.tankGallons
-                  ? 'Log a fill-up to start the estimate.'
-                  : 'Add the tank size in Edit to start the estimate.'}
-              </Text>
-            )
-          ) : (
-            <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
-              <Text style={st.big}>{stats.avg ? fmt1(stats.avg) : '—'}</Text>
-              <Text style={{ color: C.sub, fontSize: 14 }}>average MPG</Text>
-            </View>
-          )}
-
-          {!vehicle.gaugeWorks && gauge.ready ? (
-            fixing ? (
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <TextInput
-                  autoFocus
-                  value={tripB}
-                  onChangeText={setTripB}
-                  placeholder="Miles since you filled up"
-                  placeholderTextColor="#6B7482"
-                  keyboardType="decimal-pad"
-                  style={[ui.input, { flex: 1 }]}
-                />
-                <Button label="Set" onPress={saveTripB} style={{ height: 48 }} />
+          {/* Just your fill-ups: trips never change it, so it's right whichever car you drive. */}
+          <View style={{ gap: 2 }}>
+            <Text style={{ color: C.sub, fontSize: 13 }}>Last fill-up</Text>
+            {lastFill ? (
+              <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
+                <Text style={st.big}>{new Date(lastFill.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</Text>
+                <Text style={{ color: C.sub, fontSize: 15 }}>· {fmt1(lastFill.gallons)} gal</Text>
               </View>
             ) : (
-              <Pressable onPress={() => setFixing(true)} hitSlop={6}>
-                <Text style={{ color: C.blue, fontSize: 14, fontWeight: '600' }}>Fix the miles</Text>
-              </Pressable>
-            )
-          ) : null}
+              <Text style={{ color: C.sub, fontSize: 15 }}>None yet. Log one when you fill up.</Text>
+            )}
+          </View>
+          <View style={st.rangeRow}>
+            <Text style={{ color: C.sub, fontSize: 14 }}>Full-tank range</Text>
+            <Text style={{ color: C.text, fontSize: 15, fontWeight: '600' }}>
+              {vehicle.tankGallons && stats.avg ? `≈ ${Math.round(vehicle.tankGallons * stats.avg)} mi` : vehicle.tankGallons ? 'After your first fill-up' : 'Add tank size in Edit'}
+            </Text>
+          </View>
 
           <Button label="Log fill-up" onPress={() => onLog(vehicle.id)} style={{ height: 48, marginTop: 2 }} />
         </Card>
@@ -215,6 +173,7 @@ function Stat({ label, value, good }: { label: string; value: number | null; goo
 }
 
 const st = StyleSheet.create({
+  rangeRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
   h1: { color: C.text, fontSize: 32, fontWeight: '700' },
   big: { color: C.text, fontSize: 34, fontWeight: '700' },
   segment: { flexDirection: 'row', gap: 4, padding: 3, borderRadius: 12, backgroundColor: C.card },

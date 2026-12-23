@@ -65,6 +65,13 @@ public class CommuteTripModule: Module {
     }.runOnQueue(.main)
 
     /// Ends the card and stops following the drive.
+    // Round 26: the trip screen hands the card its own arrival time, so both always match.
+    AsyncFunction("setEta") { (etaMs: Double, delayMin: Int, label: String, hex: String) in
+      DispatchQueue.main.async {
+        TripTracker.shared.setEta(Date(timeIntervalSince1970: etaMs / 1000), delayMin: delayMin, label: label, hex: hex)
+      }
+    }
+
     AsyncFunction("end") { () in
       TripTracker.shared.end()
     }.runOnQueue(.main)
@@ -98,6 +105,10 @@ final class TripTracker: NSObject, CLLocationManagerDelegate {
   private var deadline = Date.distantFuture
   private var lastRefresh = Date.distantPast
   private var refreshing = false
+  /// Where you were last seen, and a once-a-minute check, so the arrival time keeps
+  /// updating even when you're stopped (no new location comes while you sit still).
+  private var lastSeen: CLLocationCoordinate2D?
+  private var ticker: Timer?
   private var destinationName = ""
   private var placeId = ""
   private var state: [String: Any] = [:]
@@ -168,10 +179,28 @@ final class TripTracker: NSObject, CLLocationManagerDelegate {
       manager.showsBackgroundLocationIndicator = true
     }
     manager.startUpdatingLocation()
+    ticker?.invalidate()
+    ticker = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+      guard let self, let dest = self.destination, !self.refreshing,
+            Date().timeIntervalSince(self.lastRefresh) >= 120,
+            let from = self.lastSeen ?? self.manager.location?.coordinate else { return }
+      self.refresh(from: from, to: dest.coordinate)
+    }
     DispatchQueue.main.asyncAfter(deadline: .now() + deadline.timeIntervalSinceNow + 1) { [weak self] in
       guard let self = self, Date() >= self.deadline else { return }
       self.end()
     }
+  }
+
+  func setEta(_ eta: Date, delayMin: Int, label: String, hex: String) {
+    guard destination != nil, !(state["arrived"] as? Bool ?? false) else { return }
+    state["eta"] = eta
+    state["delayMin"] = delayMin
+    state["trafficLabel"] = label
+    state["trafficHex"] = hex
+    // The app just checked the route, so the card's own check can wait.
+    lastRefresh = Date()
+    push()
   }
 
   func setTexted(_ line: String) {
@@ -194,6 +223,7 @@ final class TripTracker: NSObject, CLLocationManagerDelegate {
 
   func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
     guard let loc = locations.last, loc.horizontalAccuracy >= 0, let dest = destination else { return }
+    lastSeen = loc.coordinate
     if Date() >= deadline {
       end()
       return
@@ -280,6 +310,8 @@ final class TripTracker: NSObject, CLLocationManagerDelegate {
   }
 
   private func stopFollowing() {
+    ticker?.invalidate()
+    ticker = nil
     manager.stopUpdatingLocation()
     manager.allowsBackgroundLocationUpdates = false
   }

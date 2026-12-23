@@ -34,7 +34,18 @@ import { rowIn, rowMove, rowOut } from '../motion';
 
 const PAD = 20;
 
-export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bottomInset: number; onSetup: () => void; onShowAlerts: () => void }) {
+export default function NewsScreen({
+  bottomInset,
+  onSetup,
+  onShowAlerts,
+  onDay,
+}: {
+  bottomInset: number;
+  onSetup: () => void;
+  onShowAlerts: () => void;
+  /** Tapped a day in the 10-day forecast. */
+  onDay: (w: Weather, day: number) => void;
+}) {
   const { settings } = useSettings();
 
   const [refreshing, setRefreshing] = useState(false);
@@ -135,7 +146,7 @@ export default function NewsScreen({ bottomInset, onSetup, onShowAlerts }: { bot
 
         {filter === 'weather' ? (
           weather ? (
-            <WeatherPanel w={weather} />
+            <WeatherPanel w={weather} onDay={(day) => onDay(weather, day)} />
           ) : weather === undefined ? (
             <ActivityIndicator color={C.sub} style={{ paddingVertical: 24 }} />
           ) : null

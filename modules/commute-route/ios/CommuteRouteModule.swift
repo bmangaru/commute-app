@@ -167,6 +167,23 @@ public class CommuteRouteModule: Module {
           ]
         }
 
+      // Round 27: every hour Apple has (about 10 days), for the day pages' charts.
+      let allHours: [[String: Any]] = weather.hourlyForecast.forecast
+        .filter { $0.date > now.addingTimeInterval(-3600) }
+        .prefix(240)
+        .map { hour in
+          [
+            "time": hour.date.timeIntervalSince1970 * 1000,
+            "tempF": hour.temperature.converted(to: .fahrenheit).value,
+            "feelsF": hour.apparentTemperature.converted(to: .fahrenheit).value,
+            "condition": hour.condition.description,
+            "precip": CommuteRouteModule.precipName(hour.precipitation),
+            "chance": hour.precipitationChance,
+            "isDaylight": hour.isDaylight,
+            "windMph": hour.wind.speed.converted(to: .milesPerHour).value,
+          ]
+        }
+
       let daily: [[String: Any]] = weather.dailyForecast.forecast.prefix(10).map { day in
         [
           "date": day.date.timeIntervalSince1970 * 1000,
@@ -188,6 +205,7 @@ public class CommuteRouteModule: Module {
         "isDaylight": current.isDaylight,
         "hourly": hourly,
         "daily": daily,
+        "allHours": allHours,
         // Official warnings (National Weather Service in the US), with a link to the full details.
         "alerts": (weather.weatherAlerts ?? []).map { alert -> [String: Any] in
           [

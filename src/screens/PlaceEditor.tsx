@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Chip, Divider, Field, IconButton, PlaceBadge, SectionLabel } from '../components/ui';
+import { Button, Card, Divider, Field, IconButton, PlaceBadge, PlaceGlyph, SectionLabel } from '../components/ui';
 import { FoundPlace, searchPlaces, searchResolve, Suggestion } from '../../modules/commute-route';
 import { FoundRow, SuggestionRow, useSuggestions } from '../components/PlaceSearch';
 import { kindOf, shortAddress } from '../placeKinds';
@@ -174,10 +174,39 @@ export default function PlaceEditor({ placeId, onClose }: { placeId: string | nu
           ) : null}
 
           <SectionLabel>Icon</SectionLabel>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {(Object.keys(ICONS) as PlaceIcon[]).map((k) => (
-              <Chip key={k} label={ICONS[k].label} selected={draft.icon === k} onPress={() => edit({ icon: k })} />
-            ))}
+          {/* A grid of icons with their names, four to a row. */}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -5 }}>
+            {(Object.keys(ICONS) as PlaceIcon[]).map((k) => {
+              const on = draft.icon === k;
+              return (
+                <View key={k} style={{ width: '25%', padding: 5 }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={ICONS[k].label}
+                    accessibilityState={{ selected: on }}
+                    onPress={() => {
+                      haptic.tick();
+                      edit({ icon: k });
+                    }}
+                    style={{
+                      alignItems: 'center',
+                      paddingVertical: 10,
+                      borderRadius: 14,
+                      backgroundColor: on ? '#172234' : C.card,
+                      borderWidth: 2,
+                      borderColor: on ? C.blue : 'transparent',
+                    }}
+                  >
+                    <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: ICONS[k].color, alignItems: 'center', justifyContent: 'center', marginBottom: 6 }}>
+                      <PlaceGlyph icon={k} size={20} color={C.bg} />
+                    </View>
+                    <Text style={{ color: on ? C.text : C.sub, fontSize: 11, fontWeight: on ? '700' : '500' }} numberOfLines={1}>
+                      {ICONS[k].label}
+                    </Text>
+                  </Pressable>
+                </View>
+              );
+            })}
           </View>
 
           {saving ? <ActivityIndicator color={C.blue} /> : <Button label="Save" onPress={save} />}

@@ -50,7 +50,7 @@ const VIEWS: { key: View3; icon: string; label: string; title: string }[] = [
  * each switchable between temperature, chance of precipitation and wind.
  * Used on the Weather screen and on Conditions › Weather.
  */
-export default function WeatherPanel({ w, showAlerts = true }: { w: Weather; showAlerts?: boolean }) {
+export default function WeatherPanel({ w, showAlerts = true, onDay }: { w: Weather; showAlerts?: boolean; onDay?: (day: number) => void }) {
   const summary = weatherSummary(w);
   const today = w.daily[0];
   const [view, setView] = useState<View3>('temp');
@@ -197,7 +197,17 @@ export default function WeatherPanel({ w, showAlerts = true }: { w: Weather; sho
             return (
               <View key={d.date}>
                 {i > 0 ? <Divider /> : null}
-                <View style={st.day}>
+                {/* Tap a day for its hour-by-hour page. */}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityHint="Shows this day hour by hour"
+                  disabled={!onDay || !(w.allHours ?? []).length}
+                  onPress={() => {
+                    haptic.tap();
+                    onDay?.(i);
+                  }}
+                  style={({ pressed }) => [st.day, pressed && { opacity: 0.6 }]}
+                >
                   <Text style={[ui.rowText, { width: 62 }]}>{dayLabel(d.date, i)}</Text>
                   <View style={{ width: 40, alignItems: 'center' }}>
                     <Ionicons name={iconFor(d.condition, wet ? d.precip : 'none') as any} size={22} color={C.text} />
@@ -238,7 +248,7 @@ export default function WeatherPanel({ w, showAlerts = true }: { w: Weather; sho
                       <Text style={st.dayNum}>{Math.round(d.windMph ?? 0)}</Text>
                     </>
                   )}
-                </View>
+                </Pressable>
               </View>
             );
           })}

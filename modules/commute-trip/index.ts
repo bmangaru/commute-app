@@ -47,6 +47,11 @@ export function startTripCard(cfg: TripCard) {
   Native?.start(cfg).catch(() => {});
 }
 
+/** The trip screen's latest arrival time and traffic, so the Lock Screen card shows the same. */
+export function setTripEta(etaMs: number, delayMin: number, label: string, hex: string) {
+  (Native as any)?.setEta?.(etaMs, delayMin, label, hex)?.catch?.(() => {});
+}
+
 export function setTripTexted(line: string) {
   Native?.setTexted(line).catch(() => {});
 }

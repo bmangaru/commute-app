@@ -71,8 +71,16 @@ export async function openUrl(url: string): Promise<boolean> {
   }
 }
 
+/** A clock time like "1:10 PM", rounded to the nearest minute (same as the Lock Screen card). */
+export function clockAt(ms: number) {
+  const t = Math.round(ms / 60000) * 60000;
+  return new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+}
+
 export function arrivalTime(seconds: number) {
-  return new Date(Date.now() + seconds * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  // Rounded to the nearest minute, the same way the Lock Screen card does it.
+  const t = Math.round((Date.now() + seconds * 1000) / 60000) * 60000;
+  return new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
 /** Light / Moderate / Heavy from how much longer the drive is than with no traffic. */

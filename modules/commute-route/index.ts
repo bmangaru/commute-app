@@ -44,6 +44,18 @@ export type HourWeather = {
   windDir?: string;
 };
 
+/** One hour for the day pages (round 27). */
+export type ChartHour = {
+  time: number;
+  tempF: number;
+  feelsF: number;
+  condition: string;
+  precip: Precip;
+  chance: number;
+  isDaylight: boolean;
+  windMph: number;
+};
+
 export type DayWeather = {
   date: number;
   highF: number;
@@ -63,6 +75,8 @@ export type Weather = {
   isDaylight: boolean;
   hourly: HourWeather[];
   daily: DayWeather[];
+  /** Round 27: every hour for ~10 days (empty in older builds). */
+  allHours: ChartHour[];
   alerts: WeatherAlert[];
   attributionLogo?: string;
   attributionUrl?: string;
@@ -161,7 +175,7 @@ export async function getWeather(at: LatLng): Promise<Weather | null> {
     const w = await Native.getWeather(at.latitude, at.longitude);
     // Builds before round 24 sent warnings as plain text.
     const alerts = (w.alerts ?? []).map((a: WeatherAlert | string) => (typeof a === 'string' ? { summary: a } : a));
-    return { ...w, hourly: w.hourly ?? [], daily: w.daily ?? [], alerts };
+    return { ...w, hourly: w.hourly ?? [], daily: w.daily ?? [], allHours: w.allHours ?? [], alerts };
   } catch {
     return null;
   }

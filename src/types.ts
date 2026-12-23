@@ -1,4 +1,20 @@
-export type PlaceIcon = 'school' | 'home' | 'cart' | 'gas' | 'briefcase' | 'barbell' | 'pin';
+export type PlaceIcon =
+  | 'school'
+  | 'home'
+  | 'cart'
+  | 'gas'
+  | 'briefcase'
+  | 'barbell'
+  | 'karate'
+  | 'food'
+  | 'coffee'
+  | 'doctor'
+  | 'friends'
+  | 'family'
+  | 'park'
+  | 'church'
+  | 'parking'
+  | 'pin';
 
 export interface LatLng {
   latitude: number;

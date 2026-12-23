@@ -17,10 +17,10 @@ export function Divider() {
   return <View style={s.divider} />;
 }
 
-/** A place's icon. Gas comes from Material Community Icons; the rest are Ionicons. */
+/** A place's icon, from whichever icon font has it (see ICONS). */
 export function PlaceGlyph({ icon, size, color }: { icon: PlaceIcon; size: number; color: string }) {
   const i = ICONS[icon] ?? ICONS.pin;
-  if (icon === 'gas') return <MaterialCommunityIcons name={i.name as any} size={size} color={color} />;
+  if (i.set === 'mci') return <MaterialCommunityIcons name={i.name as any} size={size} color={color} />;
   return <Ionicons name={i.name as any} size={size} color={color} />;
 }
 

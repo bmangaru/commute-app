@@ -161,3 +161,46 @@ export function untilLabel(t: number) {
   const sameDay = d.toDateString() === new Date().toDateString();
   return `Until ${time}${sameDay ? '' : ` ${d.toLocaleDateString('en-US', { weekday: 'short' })}`}`;
 }
+
+// ---- Weather for your drive (round 27) ----
+
+const PRECIP_WORD: Record<string, string> = { rain: 'Rain', snow: 'Snow', sleet: 'Sleet', hail: 'Hail', mixed: 'Rain and snow' };
+
+export type DriveWeather = {
+  /** "Rain starts around 5:40" */
+  title: string;
+  /** "The last 20 min of your drive" */
+  detail: string;
+  /** Where on the drive it starts, 0 = as you leave, 1 = as you arrive. */
+  from: number;
+  icon: string;
+  /** The weather where you're going, as you get there. */
+  arrival?: { tempF: number; chance: number; icon: string };
+};
+
+/**
+ * Rain, snow or ice during the drive (from leaving now to arriving at `arriveMs`), or null when
+ * it stays dry. Uses the hourly forecast: a 40%+ chance of precipitation counts.
+ */
+export function driveWeather(w: Weather, arriveMs: number): DriveWeather | null {
+  const start = Date.now();
+  const span = Math.max(1, arriveMs - start);
+  const during = w.hourly.filter((h) => h.time + HOUR > start && h.time < arriveMs);
+  const wet = during.find((h) => h.precip !== 'none' && h.chance >= 0.4);
+  if (!wet) return null;
+  const at = Math.max(wet.time, start);
+  const from = Math.min(1, (at - start) / span);
+  const word = PRECIP_WORD[wet.precip] ?? 'Rain';
+  const minsLeft = Math.round((arriveMs - at) / 60000);
+  const time = new Date(Math.round(at / 60000) * 60000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const title = from < 0.05 ? `${word} as you leave` : `${word} starts around ${time}`;
+  const detail = from < 0.05 ? 'For your whole drive' : `The last ${minsLeft} min of your drive`;
+  const end = w.hourly.reduce((best, h) => (Math.abs(h.time - arriveMs) < Math.abs(best.time - arriveMs) ? h : best), w.hourly[0]);
+  return {
+    title,
+    detail,
+    from,
+    icon: iconFor(wet.condition, wet.precip, wet.isDaylight),
+    arrival: end ? { tempF: end.tempF, chance: end.chance, icon: iconFor(end.condition, end.chance >= 0.2 ? end.precip : 'none', end.isDaylight) } : undefined,
+  };
+}

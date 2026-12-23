@@ -18,6 +18,7 @@ import SearchScreen from './src/screens/SearchScreen';
 import SetupScreen from './src/screens/SetupScreen';
 import TripScreen from './src/screens/TripScreen';
 import VehicleEditor from './src/screens/VehicleEditor';
+import DayWeatherScreen from './src/screens/DayWeatherScreen';
 import WeatherScreen from './src/screens/WeatherScreen';
 import { SettingsProvider, useSettings } from './src/storage';
 import { C } from './src/theme';
@@ -29,6 +30,7 @@ import * as haptic from './src/haptics';
 export type Overlay =
   | { name: 'search' }
   | { name: 'weather'; current: Weather | null }
+  | { name: 'weatherDay'; w: Weather; day: number }
   | { name: 'trip'; place: Place }
   | { name: 'music' }
   | { name: 'setup' }
@@ -86,7 +88,8 @@ function Router() {
       {pages.map((e) => (
         <OverlayPage
           key={e.id}
-          from={e.page.name === 'music' ? 'bottom' : 'right'}
+          // Music and a day's weather rise from the bottom, like Apple Weather's day view.
+          from={e.page.name === 'music' || e.page.name === 'weatherDay' ? 'bottom' : 'right'}
           // A trip can't be swiped away by accident: use its own back or End button.
           swipe={e.page.name !== 'trip'}
           closing={e.closing}
@@ -114,7 +117,9 @@ function renderPage(page: Overlay, nav: Nav) {
         />
       );
     case 'weather':
-      return <WeatherScreen initial={page.current} onBack={nav.back} />;
+      return <WeatherScreen initial={page.current} onBack={nav.back} onDay={(w, day) => nav.open({ name: 'weatherDay', w, day })} />;
+    case 'weatherDay':
+      return <DayWeatherScreen w={page.w} day={page.day} onBack={nav.back} />;
     case 'music':
       return <MusicScreen onClose={nav.back} />;
     case 'setup':
@@ -237,7 +242,12 @@ function TabPager({ tab, onTab, nav, bottomInset, covered }: { tab: Tab; onTab: 
         onMomentumScrollEnd={(e) => snap(e.nativeEvent.contentOffset.x)}
       >
         <View style={{ width }}>
-          <NewsScreen bottomInset={bottomInset} onSetup={openSetup} onShowAlerts={() => onTab('drive')} />
+          <NewsScreen
+            bottomInset={bottomInset}
+            onSetup={openSetup}
+            onShowAlerts={() => onTab('drive')}
+            onDay={(w, day) => nav.open({ name: 'weatherDay', w, day })}
+          />
         </View>
         <View style={{ width }}>
           <HomeScreen
