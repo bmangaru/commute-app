@@ -5,7 +5,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { interpolate, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import MapView, { Marker } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getDriveRoute, getWeather, isMusicAvailable, showPlaceCard, Weather } from '../../modules/commute-route';
+import { getDriveRoute, getWeather, isMusicAvailable, musicAuthorize, showPlaceCard, Weather } from '../../modules/commute-route';
 import { MiniPlayer } from '../components/NowPlaying';
 import { useMusic } from '../music';
 import { ensureCoords } from '../actions';
@@ -469,7 +469,10 @@ export default function HomeScreen({ bottomInset, onStart, onWeather, onSearch, 
                 state={music.state}
                 playlist={settings.playlistName}
                 onControl={music.control}
-                onStart={() => music.play(settings.playlistName)}
+                // Asks for Apple Music access the first time (Start no longer does it).
+                onStart={async () => {
+                  if ((await musicAuthorize()) === 'authorized') music.play(settings.playlistName);
+                }}
                 onOpen={onMusic}
               />
             </View>

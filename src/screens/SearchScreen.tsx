@@ -48,7 +48,7 @@ export default function SearchScreen({
   const [nearby, setNearby] = useState<Nearby | null>(null);
   const [busy, setBusy] = useState(false);
   const { suggestions, found, loading } = useSuggestions(nearby ? '' : query, here);
-  const input = useRef<TextInput>(null);
+  const input = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => {
     getHere().then(setHere);

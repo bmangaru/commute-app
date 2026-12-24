@@ -98,8 +98,10 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
   const [startPoint, setStartPoint] = useState<LatLng | null>(null);
   const arriveWithin = useRef(ARRIVED_MILES);
   const music = useMusic(isMusicAvailable);
-  // Pausing the player on the start screen means "no music this trip".
-  const musicOff = useRef(false);
+  /** You tapped play: ask for Apple Music access the first time, then play your playlist. */
+  const playNow = async () => {
+    if ((await musicAuthorize()) === 'authorized') music.play(settings.playlistName);
+  };
   const [arrived, setArrived] = useState(false);
   /** The arrival time, fixed when the route was checked, so the screen and the Lock Screen card match. */
   const etaMs = useMemo(() => (route ? Date.now() + route.seconds * 1000 : null), [route]);
@@ -308,11 +310,8 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
       followCamera(here, headingFor(here));
     }
 
-    // 1. Music, unless you paused it on this screen (or it's already playing).
-    //    play() waits until the song is really playing.
-    if (isMusicAvailable && !musicOff.current && !music.state?.isPlaying && (await musicAuthorize()) === 'authorized') {
-      await music.play(settings.playlistName);
-    }
+    // 1. Music: never on Start (round 29). It plays only when you tap play in the player,
+    //    before or during the trip, and whatever is already playing is left alone.
     // 2. Text. Waits until you send or cancel the Messages sheet.
     let startTexted = false;
     if (prefs.text) {
@@ -349,7 +348,6 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
 
   const startHint = (() => {
     const steps = [
-      isMusicAvailable && !musicOff.current ? `plays "${settings.playlistName}"` : null,
       prefs.text ? 'opens Messages' : null,
       prefs.nav === 'waze' ? 'opens Waze' : 'shows the map here',
     ].filter(Boolean) as string[];
@@ -491,12 +489,12 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
               </View>
             </Animated.View>
           ) : null}
-          {isMusicAvailable && (music.state?.title || !musicOff.current) && !arrived ? (
+          {isMusicAvailable && !arrived ? (
             <MiniPlayer
               state={music.state}
               playlist={settings.playlistName}
               onControl={music.control}
-              onStart={() => music.play(settings.playlistName)}
+              onStart={playNow}
               onOpen={onMusic}
             />
           ) : null}
@@ -609,15 +607,8 @@ export default function TripScreen({ place: start, onDone, onMusic }: { place: P
             <MiniPlayer
               state={music.state}
               playlist={settings.playlistName}
-              onControl={(a) => {
-                if (a === 'pause') musicOff.current = true;
-                if (a === 'resume') musicOff.current = false;
-                music.control(a);
-              }}
-              onStart={() => {
-                musicOff.current = false;
-                music.play(settings.playlistName);
-              }}
+              onControl={music.control}
+              onStart={playNow}
               onOpen={onMusic}
             />
           ) : null}
