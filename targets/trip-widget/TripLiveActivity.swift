@@ -60,15 +60,21 @@ struct TripLiveActivity: Widget {
 private struct IslandTime: View {
   let state: TripActivityAttributes.ContentState
   var body: some View {
-    if state.arrived || state.eta <= Date() {
+    if state.arrived {
       Image(systemName: "checkmark").foregroundColor(green).font(.caption2.bold())
     } else {
-      Text(timerInterval: min(Date(), state.eta)...state.eta, countsDown: true)
+      // Round 30: plain minutes left, worked out only when Commute sends a new estimate.
+      // No stopwatch, so standing still keeps the same number and it never hits 0 on its own.
+      Text("\(minutesLeft) min")
         .monospacedDigit()
         .font(.caption2.bold())
         .foregroundColor(blue)
-        .frame(maxWidth: 48)
+        .lineLimit(1)
+        .frame(maxWidth: 52)
     }
+  }
+  private var minutesLeft: Int {
+    max(1, Int((state.eta.timeIntervalSinceNow / 60).rounded()))
   }
 }
 
